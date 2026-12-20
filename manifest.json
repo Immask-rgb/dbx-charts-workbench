@@ -165,21 +165,20 @@
         {
           "location": "appToolbar",
           "command": "io.github.immask-rgb.charts.open-workbench",
-          "group": "plugins",
+          "group": "navigation",
           "order": 20,
           "default_visible": true
         },
         {
           "location": "commandPalette",
           "command": "io.github.immask-rgb.charts.open-workbench",
-          "group": "plugins",
-          "order": 20,
-          "default_visible": true
+          "group": "primary",
+          "order": 20
         },
         {
           "location": "appSidebar",
           "command": "io.github.immask-rgb.charts.open-workbench",
-          "group": "plugins",
+          "group": "primary",
           "order": 20,
           "default_visible": true
         }
