@@ -91,7 +91,7 @@ export function defaultChartDoc(kind: ChartKind, name: string): ChartDoc {
     xName: "X",
     yName: "Y",
     datasets: [],
-    fit: { enabled: false, degree: 1, outliers: true, threshold: 3 },
+    fit: { enabled: false, degree: 1, mode: "linear", outliers: true, threshold: 3, formula: "a*exp(-b*x)+c", params: [{ name: "a", initial: 1 }, { name: "b", initial: 0.5 }, { name: "c", initial: 0 }] },
   };
 }
 
@@ -565,6 +565,10 @@ export interface ScatterPoint {
 export interface ScatterFitResult {
   degree: number;
   coeffs: number[];
+  /** display label for the fit series, e.g. 拟合直线（线性） / 拟合曲线（自定义） */
+  label: string;
+  formula?: string;
+  params?: Array<{ name: string; value: number }>;
   n: number;
   r2: number;
   /** robust residual scale (1.4826 * MAD) */
@@ -616,6 +620,420 @@ export function collectScatterPoints(datasets: Array<{ xValues?: unknown[]; valu
   return pts;
 }
 
+// ---------------------------------------------------------------------------
+// Safe custom formula parser (no eval; whitelisted identifiers / functions)
+// ---------------------------------------------------------------------------
+
+interface FormulaAst {
+  t: "num" | "var" | "param" | "neg" | "op" | "call";
+  v?: number;
+  name?: string;
+  op?: string;
+  a?: FormulaAst;
+  l?: FormulaAst;
+  r?: FormulaAst;
+  args?: FormulaAst[];
+}
+
+const FIT_FUNCS: Record<string, number> = {
+  sin: 1,
+  cos: 1,
+  tan: 1,
+  asin: 1,
+  acos: 1,
+  atan: 1,
+  sinh: 1,
+  cosh: 1,
+  tanh: 1,
+  exp: 1,
+  ln: 1,
+  log: 1,
+  log10: 1,
+  sqrt: 1,
+  abs: 1,
+  floor: 1,
+  ceil: 1,
+  round: 1,
+  pow: 2,
+  min: 2,
+  max: 2,
+};
+const FIT_CONSTS: Record<string, number> = { pi: Math.PI };
+
+/**
+ * Parse a fit formula like `a*exp(-b*x)+c`.
+ * - variable: x
+ * - every other identifier (except whitelisted functions and `pi`) is a parameter
+ * - operators: + - * / ^ and parentheses; explicit `*` required (no implicit multiplication)
+ * Returns `{ ast, params, error }`; never executes user code.
+ */
+export function parseFitFormula(input: string): { ast?: FormulaAst; params: string[]; error?: string } {
+  const src = String(input || "").trim();
+  if (!src) return { params: [], error: "公式不能为空" };
+  if (src.length > 300) return { params: [], error: "公式过长（最多 300 字符）" };
+  let i = 0;
+  const params: string[] = [];
+  let error = "";
+  const fail = (msg: string): never => {
+    throw new Error(msg);
+  };
+  const skip = () => {
+    while (i < src.length && /\s/.test(src[i])) i += 1;
+  };
+  const parseExpr = (): FormulaAst => {
+    let left = parseTerm();
+    for (;;) {
+      skip();
+      const c = src[i];
+      if (c === "+" || c === "-") {
+        i += 1;
+        left = { t: "op", op: c, l: left, r: parseTerm() };
+        continue;
+      }
+      return left;
+    }
+  };
+  const parseTerm = (): FormulaAst => {
+    let left = parseUnary();
+    for (;;) {
+      skip();
+      const c = src[i];
+      if (c === "*" || c === "/") {
+        i += 1;
+        left = { t: "op", op: c, l: left, r: parseUnary() };
+        continue;
+      }
+      return left;
+    }
+  };
+  const parseUnary = (): FormulaAst => {
+    skip();
+    const c = src[i];
+    if (c === "+") {
+      i += 1;
+      return parseUnary();
+    }
+    if (c === "-") {
+      i += 1;
+      return { t: "neg", a: parseUnary() };
+    }
+    return parsePower();
+  };
+  const parsePower = (): FormulaAst => {
+    const base = parsePrimary();
+    skip();
+    if (src[i] === "^") {
+      i += 1;
+      return { t: "op", op: "^", l: base, r: parseUnary() };
+    }
+    return base;
+  };
+  const parsePrimary = (): FormulaAst => {
+    skip();
+    const c = src[i];
+    if (c === undefined) fail("公式不完整");
+    if (c === "(") {
+      i += 1;
+      const e = parseExpr();
+      skip();
+      if (src[i] !== ")") fail("缺少右括号");
+      i += 1;
+      return e;
+    }
+    if (/[0-9.]/.test(c)) {
+      const m = src.slice(i).match(/^(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/);
+      if (!m) fail("数字格式错误");
+      i += m![0].length;
+      const v = Number(m![0]);
+      if (!Number.isFinite(v)) fail(`无效数字 ${m![0]}`);
+      return { t: "num", v };
+    }
+    if (/[A-Za-z_]/.test(c)) {
+      const m = src.slice(i).match(/^[A-Za-z_][A-Za-z0-9_]*/)!;
+      const name = m[0];
+      i += name.length;
+      skip();
+      if (src[i] === "(") {
+        const fnName = name.toLowerCase();
+        const arity = FIT_FUNCS[fnName];
+        if (!arity) fail(`不支持的函数 ${name}()`);
+        i += 1;
+        const args: FormulaAst[] = [];
+        skip();
+        if (src[i] !== ")") {
+          for (;;) {
+            args.push(parseExpr());
+            skip();
+            if (src[i] === ",") {
+              i += 1;
+              continue;
+            }
+            break;
+          }
+        }
+        if (src[i] !== ")") fail(`函数 ${name} 缺少右括号`);
+        i += 1;
+        if (args.length !== arity) fail(`函数 ${name} 需要 ${arity} 个参数`);
+        return { t: "call", name: fnName, args };
+      }
+      if (name.toLowerCase() === "x") return { t: "var" };
+      if (name in FIT_CONSTS) return { t: "num", v: FIT_CONSTS[name] };
+      if (!params.includes(name)) params.push(name);
+      return { t: "param", name };
+    }
+    fail(`无法识别的字符 “${c}”`);
+    return { t: "num", v: 0 };
+  };
+  try {
+    const ast = parseExpr();
+    skip();
+    if (i < src.length) fail(`多余内容 “${src.slice(i, i + 12)}”`);
+    return { ast, params };
+  } catch (e) {
+    return { params: [], error: error || (e instanceof Error ? e.message : "公式解析失败") };
+  }
+}
+
+function evalFitAst(ast: FormulaAst, x: number, vals: Record<string, number>): number {
+  switch (ast.t) {
+    case "num":
+      return ast.v ?? NaN;
+    case "var":
+      return x;
+    case "param":
+      return vals[ast.name as string];
+    case "neg":
+      return -evalFitAst(ast.a as FormulaAst, x, vals);
+    case "op": {
+      const l = evalFitAst(ast.l as FormulaAst, x, vals);
+      const r = evalFitAst(ast.r as FormulaAst, x, vals);
+      switch (ast.op) {
+        case "+":
+          return l + r;
+        case "-":
+          return l - r;
+        case "*":
+          return l * r;
+        case "/":
+          return l / r;
+        case "^":
+          return Math.pow(l, r);
+        default:
+          return NaN;
+      }
+    }
+    case "call": {
+      const a = (ast.args || []).map((n) => evalFitAst(n, x, vals));
+      switch (ast.name) {
+        case "sin":
+          return Math.sin(a[0]);
+        case "cos":
+          return Math.cos(a[0]);
+        case "tan":
+          return Math.tan(a[0]);
+        case "asin":
+          return Math.asin(a[0]);
+        case "acos":
+          return Math.acos(a[0]);
+        case "atan":
+          return Math.atan(a[0]);
+        case "sinh":
+          return Math.sinh(a[0]);
+        case "cosh":
+          return Math.cosh(a[0]);
+        case "tanh":
+          return Math.tanh(a[0]);
+        case "exp":
+          return Math.exp(a[0]);
+        case "ln":
+        case "log":
+          return Math.log(a[0]);
+        case "log10":
+          return Math.log10(a[0]);
+        case "sqrt":
+          return Math.sqrt(a[0]);
+        case "abs":
+          return Math.abs(a[0]);
+        case "floor":
+          return Math.floor(a[0]);
+        case "ceil":
+          return Math.ceil(a[0]);
+        case "round":
+          return Math.round(a[0]);
+        case "pow":
+          return Math.pow(a[0], a[1]);
+        case "min":
+          return Math.min(a[0], a[1]);
+        case "max":
+          return Math.max(a[0], a[1]);
+        default:
+          return NaN;
+      }
+    }
+  }
+  return NaN;
+}
+
+export interface CustomFormulaFit {
+  coeffs?: number[];
+  params?: Array<{ name: string; value: number }>;
+  predict?: (x: number) => number;
+  error?: string;
+}
+
+/**
+ * Nonlinear least squares (Levenberg–Marquardt, numeric Jacobian) for a custom formula.
+ * Parameters start from `initials` (default 1); at most 6 parameters. For large point sets
+ * the parameters are estimated on a 2000-point stride sample and the caller evaluates
+ * residuals / R² / outliers on the full data set.
+ */
+export function fitCustomFormula(points: ScatterPoint[], formula: string, initials: Array<{ name: string; initial: number }>): CustomFormulaFit {
+  const parsed = parseFitFormula(formula);
+  if (parsed.error || !parsed.ast) return { error: parsed.error || "公式无效" };
+  const names = parsed.params;
+  if (!names.length) return { error: "公式里至少需要一个参数（例如 a、b）" };
+  if (names.length > 6) return { error: `参数过多（最多 6 个，当前 ${names.length} 个）` };
+  if (points.length < names.length + 1) return { error: "数据点不足，无法拟合这么多参数" };
+  const initMap = new Map(initials.map((p) => [p.name, p.initial]));
+  let theta = names.map((n) => {
+    const v = initMap.get(n);
+    return v !== undefined && Number.isFinite(Number(v)) ? Number(v) : 1;
+  });
+  let fitPts = points;
+  if (points.length > 2000) {
+    fitPts = [];
+    const step = points.length / 2000;
+    for (let k = 0; k < 2000; k += 1) fitPts.push(points[Math.min(points.length - 1, Math.floor(k * step))]);
+  }
+  const p = names.length;
+  const evalAt = (x: number, th: number[]): number => {
+    const map: Record<string, number> = {};
+    names.forEach((n, idx) => (map[n] = th[idx]));
+    return evalFitAst(parsed.ast as FormulaAst, x, map);
+  };
+  const residualVector = (th: number[]): number[] | null => {
+    const r = new Array<number>(fitPts.length);
+    for (let idx = 0; idx < fitPts.length; idx += 1) {
+      const v = evalAt(fitPts[idx].x, th);
+      if (!Number.isFinite(v)) return null;
+      r[idx] = v - fitPts[idx].y;
+    }
+    return r;
+  };
+  let r = residualVector(theta);
+  if (!r) return { error: "公式在当前 x 范围无定义（检查 log/sqrt 定义域、分母是否为 0 等）" };
+  let cost = r.reduce((s, v) => s + v * v, 0);
+  if (!Number.isFinite(cost)) return { error: "拟合初始值导致残差非有限，请调整初值" };
+  let lambda = 1e-2;
+  const maxIter = 80;
+  for (let iter = 0; iter < maxIter; iter += 1) {
+    // numeric Jacobian (forward differences), one row per parameter
+    const J: number[][] = Array.from({ length: p }, () => new Array<number>(fitPts.length));
+    for (let j = 0; j < p; j += 1) {
+      const h = 1e-6 * Math.max(1, Math.abs(theta[j]));
+      const th2 = theta.slice();
+      th2[j] += h;
+      for (let idx = 0; idx < fitPts.length; idx += 1) {
+        const base = evalAt(fitPts[idx].x, theta);
+        const v2 = evalAt(fitPts[idx].x, th2);
+        if (!Number.isFinite(v2) || !Number.isFinite(base)) return { error: "公式在参数扰动下无定义，请检查公式定义域或调整初值" };
+        J[j][idx] = (v2 - base) / h;
+      }
+    }
+    let improved = false;
+    for (let tries = 0; tries < 8; tries += 1) {
+      const A: number[][] = Array.from({ length: p }, () => new Array<number>(p).fill(0));
+      const g: number[] = new Array<number>(p).fill(0);
+      for (let a = 0; a < p; a += 1) {
+        for (let b = 0; b < p; b += 1) {
+          let s = 0;
+          for (let idx = 0; idx < fitPts.length; idx += 1) s += J[a][idx] * J[b][idx];
+          A[a][b] = s;
+        }
+        let s2 = 0;
+        for (let idx = 0; idx < fitPts.length; idx += 1) s2 += J[a][idx] * r![idx];
+        g[a] = -s2;
+      }
+      for (let a = 0; a < p; a += 1) A[a][a] += lambda * Math.max(A[a][a], 1e-9);
+      const delta = solveLinearSystem(A, g);
+      if (!delta || delta.some((v) => !Number.isFinite(v))) {
+        lambda *= 10;
+        continue;
+      }
+      const thNew = theta.map((v, idx) => v + delta[idx]);
+      const rNew = residualVector(thNew);
+      if (!rNew) {
+        lambda *= 10;
+        continue;
+      }
+      const costNew = rNew.reduce((s, v) => s + v * v, 0);
+      if (Number.isFinite(costNew) && costNew < cost) {
+        const stepNorm = Math.sqrt(delta.reduce((s, v) => s + v * v, 0));
+        theta = thNew;
+        r = rNew;
+        cost = costNew;
+        lambda = Math.max(lambda / 3, 1e-12);
+        improved = true;
+        if (stepNorm < 1e-10 * (1 + Math.sqrt(theta.reduce((s, v) => s + v * v, 0)))) iter = maxIter;
+        break;
+      }
+      lambda *= 10;
+    }
+    if (!improved) break;
+  }
+  const finalMap: Record<string, number> = {};
+  names.forEach((n, idx) => (finalMap[n] = theta[idx]));
+  const predict = (x: number): number => evalFitAst(parsed.ast as FormulaAst, x, finalMap);
+  for (const pt of points) {
+    if (!Number.isFinite(predict(pt.x))) return { error: "拟合结果在某些 x 处无定义（公式定义域或参数异常，请调整公式 / 初值）" };
+  }
+  return {
+    coeffs: theta,
+    params: names.map((n, idx) => ({ name: n, value: theta[idx] })),
+    predict,
+  };
+}
+
+/** Shared residual / R² / robust-sigma / outlier statistics for any fit model. */
+function buildScatterFitResult(
+  points: ScatterPoint[],
+  predict: (x: number) => number,
+  threshold: number,
+  base: { degree: number; coeffs: number[]; label: string; formula?: string; params?: Array<{ name: string; value: number }> },
+): ScatterFitResult | null {
+  const n = points.length;
+  if (!n) return null;
+  const residuals: number[] = new Array(n);
+  const meanY = points.reduce((s, p) => s + p.y, 0) / n;
+  let ssRes = 0;
+  let ssTot = 0;
+  for (let idx = 0; idx < n; idx += 1) {
+    const yhat = predict(points[idx].x);
+    if (!Number.isFinite(yhat)) return null;
+    residuals[idx] = points[idx].y - yhat;
+    ssRes += residuals[idx] * residuals[idx];
+    ssTot += (points[idx].y - meanY) ** 2;
+  }
+  const r2 = ssTot > 1e-12 ? 1 - ssRes / ssTot : ssRes < 1e-12 ? 1 : 0;
+  const sorted = [...residuals].sort((a, b) => a - b);
+  const med = medianOf(sorted);
+  const absDev = residuals.map((v) => Math.abs(v - med)).sort((a, b) => a - b);
+  let sigma = 1.4826 * medianOf(absDev);
+  const dof = Math.max(1, n - (base.degree > 0 ? base.degree + 1 : 0));
+  if (!(sigma > 1e-12)) sigma = Math.sqrt(ssRes / dof);
+  if (!(sigma > 1e-12)) sigma = 1e-12;
+  const t = Math.round(Math.min(10, Math.max(0.1, Number(threshold) || 3)) * 10) / 10;
+  const outliers: ScatterPoint[] = [];
+  for (let idx = 0; idx < n; idx += 1) if (Math.abs(residuals[idx] - med) > t * sigma) outliers.push(points[idx]);
+  let xMin = Infinity;
+  let xMax = -Infinity;
+  for (const pt of points) {
+    if (pt.x < xMin) xMin = pt.x;
+    if (pt.x > xMax) xMax = pt.x;
+  }
+  return { ...base, n, r2, sigma, threshold: t, residuals, outliers, predict, xMin, xMax };
+}
+
 /**
  * Least-squares polynomial fit (degree 1 or 2) with robust outlier detection.
  * sigma = 1.4826 * MAD(residuals) (falls back to RMS residual when MAD = 0);
@@ -655,39 +1073,40 @@ export function fitScatterPoints(points: ScatterPoint[], degree: 1 | 2 = 1, thre
     for (let k = coeffs.length - 1; k >= 0; k -= 1) v = v * x + coeffs[k];
     return v;
   };
-  const residuals = points.map((p) => p.y - predict(p.x));
-  const meanY = points.reduce((s, p) => s + p.y, 0) / n;
-  let ssRes = 0;
-  let ssTot = 0;
-  for (let i = 0; i < n; i += 1) {
-    ssRes += residuals[i] * residuals[i];
-    ssTot += (points[i].y - meanY) ** 2;
-  }
-  const r2 = ssTot > 1e-12 ? 1 - ssRes / ssTot : ssRes < 1e-12 ? 1 : 0;
-  const sorted = [...residuals].sort((a, b) => a - b);
-  const med = medianOf(sorted);
-  const absDev = residuals.map((r) => Math.abs(r - med)).sort((a, b) => a - b);
-  let sigma = 1.4826 * medianOf(absDev);
-  if (!(sigma > 1e-12)) sigma = Math.sqrt(ssRes / Math.max(1, n - size));
-  if (!(sigma > 1e-12)) sigma = 1e-12;
-  const t = Math.round(Math.min(10, Math.max(0.1, Number(threshold) || 3)) * 10) / 10;
-  const outliers: ScatterPoint[] = [];
-  for (let i = 0; i < n; i += 1) if (Math.abs(residuals[i] - med) > t * sigma) outliers.push(points[i]);
-  let xMin = Infinity;
-  let xMax = -Infinity;
-  for (const p of points) {
-    if (p.x < xMin) xMin = p.x;
-    if (p.x > xMax) xMax = p.x;
-  }
-  return { degree: deg, coeffs, n, r2, sigma, threshold: t, residuals, outliers, predict, xMin, xMax };
+  return buildScatterFitResult(points, predict, threshold, {
+    degree: deg,
+    coeffs,
+    label: deg === 1 ? "拟合直线（线性）" : "拟合曲线（二次）",
+  });
 }
 
 /** Fit info for a chart document according to its scatter `fit` config. */
-export function scatterFitInfo(doc: ChartDoc): { points: number; fit: ScatterFitResult | null } {
+export function scatterFitInfo(doc: ChartDoc): { points: number; fit: ScatterFitResult | null; error?: string } {
   const points = collectScatterPoints(doc.datasets || []);
   const cfg = doc.fit;
-  if (!cfg?.enabled || points.length < 3) return { points: points.length, fit: null };
-  return { points: points.length, fit: fitScatterPoints(points, cfg.degree === 2 ? 2 : 1, cfg.threshold ?? 3) };
+  if (!cfg?.enabled) return { points: points.length, fit: null };
+  const mode = cfg.mode ?? (cfg.degree === 2 ? "quadratic" : "linear");
+  if (mode === "custom") {
+    if (points.length < 3) return { points: points.length, fit: null, error: "点数不足（至少 3 个数值点）" };
+    const formula = String(cfg.formula || "").trim();
+    if (!formula) return { points: points.length, fit: null, error: "请填写自定义公式（变量 x，例如 a*exp(-b*x)+c）" };
+    const parsed = parseFitFormula(formula);
+    if (parsed.error || !parsed.ast) return { points: points.length, fit: null, error: parsed.error || "公式无效" };
+    const initials = parsed.params.map((n) => ({ name: n, initial: cfg.params?.find((p) => p.name === n)?.initial ?? 1 }));
+    const res = fitCustomFormula(points, formula, initials);
+    if (res.error || !res.predict) return { points: points.length, fit: null, error: res.error || "拟合失败" };
+    const fit = buildScatterFitResult(points, res.predict, cfg.threshold ?? 3, {
+      degree: 0,
+      coeffs: res.coeffs || [],
+      label: "拟合曲线（自定义）",
+      formula,
+      params: res.params,
+    });
+    if (!fit) return { points: points.length, fit: null, error: "拟合结果无法计算（存在无定义点）" };
+    return { points: points.length, fit };
+  }
+  if (points.length < 3) return { points: points.length, fit: null, error: "点数不足（至少 3 个数值点）" };
+  return { points: points.length, fit: fitScatterPoints(points, mode === "quadratic" ? 2 : 1, cfg.threshold ?? 3) };
 }
 
 /** Build the full ECharts option for a chart document. */
@@ -803,7 +1222,7 @@ export function buildOption(doc: ChartDoc): any {
     const extraLegend: string[] = [];
     if (fitInfo.fit) {
       const fit = fitInfo.fit;
-      const fitName = fit.degree === 1 ? "拟合直线（线性）" : "拟合曲线（二次）";
+      const fitName = fit.label || (fit.degree === 1 ? "拟合直线（线性）" : "拟合曲线（二次）");
       const samples = fit.degree === 1 ? 2 : 80;
       const fitData: [number, number][] = [];
       for (let k = 0; k < samples; k += 1) {

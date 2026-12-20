@@ -74,12 +74,18 @@ export const DEFAULT_SETTINGS: Settings = {
 
 export interface ScatterFit {
   enabled: boolean;
-  /** 1 = linear, 2 = quadratic polynomial */
+  /** 1 = linear, 2 = quadratic polynomial (legacy selector; `mode` wins when present) */
   degree: 1 | 2;
   /** mark points whose residual exceeds threshold * robust sigma */
   outliers: boolean;
-  /** robust z-score threshold (default 3) */
+  /** robust z-score threshold (default 3, step 0.1) */
   threshold: number;
+  /** fit model: linear / quadratic / custom formula */
+  mode?: "linear" | "quadratic" | "custom";
+  /** custom formula, y = f(x); parameters are the other identifiers, e.g. "a*exp(-b*x)+c" */
+  formula?: string;
+  /** initial values for the custom formula parameters */
+  params?: Array<{ name: string; initial: number }>;
 }
 
 export interface ChartDoc {

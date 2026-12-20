@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { PALETTES, PALETTE_LABELS, kindLabel, scatterFitInfo } from "../lib/chart";
+  import { PALETTES, PALETTE_LABELS, kindLabel, parseFitFormula, scatterFitInfo } from "../lib/chart";
   import type { ChartDoc, Dataset, ScatterFit } from "../lib/types";
 
   let {
@@ -41,10 +41,42 @@
   let isPie = $derived(chart.kind === "pie");
   let isHbar = $derived(chart.kind === "hbar");
   let selectedKindLabel = $derived(kindLabel(chart.kind));
-  let fitInfo = $derived(chart.kind === "scatter" ? scatterFitInfo(chart) : { points: 0, fit: null });
+  let fitInfo = $derived(chart.kind === "scatter" ? scatterFitInfo(chart) : { points: 0, fit: null, error: undefined as string | undefined });
+  let fitModeValue = $derived((chart.fit?.mode ?? (chart.fit?.degree === 2 ? "quadratic" : "linear")) as "linear" | "quadratic" | "custom");
+  let fitFormula = $derived(fitModeValue === "custom" ? parseFitFormula(chart.fit?.formula || "") : { params: [] as string[], error: undefined as string | undefined });
+  let fitParamNames = $derived(fitFormula.params || []);
   function scatterFit(force = false): ScatterFit {
-    if (!chart.fit || force) chart.fit = { enabled: false, degree: 1, outliers: true, threshold: 3, ...(chart.fit || {}) };
+    if (!chart.fit || force) chart.fit = { enabled: false, degree: 1, mode: "linear", outliers: true, threshold: 3, ...(chart.fit || {}) };
     return chart.fit!;
+  }
+  function setFitMode(mode: "linear" | "quadratic" | "custom") {
+    const f = scatterFit();
+    f.mode = mode;
+    if (mode === "quadratic") f.degree = 2;
+    else if (mode === "linear") f.degree = 1;
+    if (mode === "custom") {
+      if (!f.formula) f.formula = "a*exp(-b*x)+c";
+      const parsed = parseFitFormula(f.formula);
+      if (!parsed.error) f.params = parsed.params.map((n) => ({ name: n, initial: f.params?.find((p) => p.name === n)?.initial ?? (n === "b" ? 0.5 : 1) }));
+    }
+    onChanged();
+  }
+  function setCustomFormula(raw: string) {
+    const f = scatterFit();
+    f.formula = raw;
+    const parsed = parseFitFormula(raw);
+    if (!parsed.error) f.params = parsed.params.map((n) => ({ name: n, initial: f.params?.find((p) => p.name === n)?.initial ?? 1 }));
+    onChanged();
+  }
+  function setFitParamInitial(name: string, value: number) {
+    const f = scatterFit();
+    const list = f.params ? [...f.params] : [];
+    const idx = list.findIndex((p) => p.name === name);
+    const v = Number.isFinite(value) ? value : 1;
+    if (idx >= 0) list[idx] = { name, initial: v };
+    else list.push({ name, initial: v });
+    f.params = list;
+    onChanged();
   }
 
   function removeDataset(id: string) {
@@ -149,7 +181,7 @@
             <div class="fit-box">
               <div class="fit-head">
                 <span class="fit-title">散点拟合与离群点</span>
-                <span class="fit-stat">{#if fitInfo.fit}R² = {fitInfo.fit.r2.toFixed(3)} · 离群 {fitInfo.fit.outliers.length} / {fitInfo.fit.n}{:else if chart.fit?.enabled}点数不足（至少 3 个数值点）{:else}未启用{/if}</span>
+                <span class="fit-stat">{#if fitInfo.fit}R² = {fitInfo.fit.r2.toFixed(3)} · 离群 {fitInfo.fit.outliers.length} / {fitInfo.fit.n}{:else if chart.fit?.enabled && fitInfo.error}拟合失败{:else if chart.fit?.enabled}…{:else}未启用{/if}</span>
               </div>
               <label class="check">
                 <input type="checkbox" checked={chart.fit?.enabled ?? false} onchange={(e) => { scatterFit().enabled = e.currentTarget.checked; onChanged(); }} />
@@ -159,22 +191,47 @@
                 <div class="field-row">
                   <div class="field">
                     <label for="cfg-fit-degree">拟合方式</label>
-                    <select id="cfg-fit-degree" class="select" value={String(chart.fit?.degree ?? 1)} onchange={(e) => { scatterFit().degree = e.currentTarget.value === "2" ? 2 : 1; onChanged(); }}>
-                      <option value="1">线性（一次）</option>
-                      <option value="2">二次多项式</option>
+                    <select id="cfg-fit-degree" class="select" value={fitModeValue} onchange={(e) => setFitMode(e.currentTarget.value as "linear" | "quadratic" | "custom")}>
+                      <option value="linear">线性（一次）</option>
+                      <option value="quadratic">二次多项式</option>
+                      <option value="custom">自定义公式</option>
                     </select>
                   </div>
                   <div class="field">
-                    <label for="cfg-fit-threshold">离群阈值（σ 倍数）</label>
+                    <label for="cfg-fit-threshold">离群阈值（σ 倍数，步长 0.1）</label>
                     <input id="cfg-fit-threshold" class="input" type="number" min="0.1" max="10" step="0.1" value={chart.fit?.threshold ?? 3} onchange={(e) => { const v = Number(e.currentTarget.value); scatterFit().threshold = Number.isFinite(v) ? Math.min(10, Math.max(0.1, Math.round(v * 10) / 10)) : 3; onChanged(); }} />
                   </div>
                 </div>
+                {#if fitModeValue === "custom"}
+                  <div class="field">
+                    <label for="cfg-fit-formula">自定义公式（y = f(x)，变量 x，其余字母为参数）</label>
+                    <input id="cfg-fit-formula" class="input" value={chart.fit?.formula ?? ""} placeholder="a*exp(-b*x)+c" spellcheck="false" onchange={(e) => setCustomFormula(e.currentTarget.value)} />
+                  </div>
+                  {#if fitFormula.error}<p class="hint" style="color:#B91C1C;margin:2px 0 0">公式错误：{fitFormula.error}</p>{/if}
+                  {#if fitParamNames.length}
+                    <div class="fit-params">
+                      <span class="fit-params-label">参数初值</span>
+                      {#each fitParamNames as name (name)}
+                        <label class="fit-param">{name} =
+                          <input class="input" type="number" step="any" value={chart.fit?.params?.find((p) => p.name === name)?.initial ?? 1} onchange={(e) => setFitParamInitial(name, Number(e.currentTarget.value))} />
+                        </label>
+                      {/each}
+                    </div>
+                  {/if}
+                  <p class="hint" style="margin:2px 0 0">支持 + - * / ^、括号，以及 sin / cos / tan / exp / ln / log / log10 / sqrt / abs / pow / min / max 等函数；乘法需写 *（如 a*x）。参数最多 6 个；点数超过 2000 时自动抽样 2000 点求参数、全量点算残差与离群。</p>
+                {:else}
+                  <p class="hint" style="margin:2px 0 0">对当前全部可见散点做最小二乘拟合（线性 / 二次多项式）。</p>
+                {/if}
                 <label class="check">
                   <input type="checkbox" checked={chart.fit?.outliers ?? true} onchange={(e) => { scatterFit().outliers = e.currentTarget.checked; onChanged(); }} />
                   标记离群点（残差 &gt; 阈值 × 稳健标准差）
                 </label>
-                <p class="hint" style="margin:2px 0 0">对当前全部可见散点做最小二乘拟合；离群点按残差中位数绝对偏差（MAD，×1.4826）判定，阈值越小标记越多。{fitInfo.fit ? `共 ${fitInfo.fit.n} 点，离群 ${fitInfo.fit.outliers.length} 个。` : ""}</p>
+                <p class="hint" style="margin:2px 0 0">离群点按残差中位数绝对偏差（MAD × 1.4826）判定，阈值越小标记越多。{fitInfo.fit ? `共 ${fitInfo.fit.n} 点，离群 ${fitInfo.fit.outliers.length} 个。` : ""}</p>
+                {#if fitInfo.fit?.params?.length}
+                  <p class="hint fit-result" style="margin:2px 0 0">拟合参数：{fitInfo.fit.params.map((p) => `${p.name} = ${p.value.toPrecision(4)}`).join(" · ")}</p>
+                {/if}
               {/if}
+              {#if fitInfo.error && chart.fit?.enabled}<p class="hint" style="color:#B91C1C;margin:2px 0 0">{fitInfo.error}</p>{/if}
             </div>
           {/if}
         {/if}
