@@ -122,7 +122,8 @@
   // add-data-source dialog
   let dsModal = $state(false);
   // "dataset": append to the selected chart; "chart": 表转图表 — create a new chart with a prefilled table dataset
-  let dsIntent = $state<"dataset" | "chart">("dataset");
+  let dsIntent = $state<"dataset" | "chart" | "edit">("dataset");
+  let editingDsId = $state<string | null>(null);
   let dsConnId = $state("");
   let dsName = $state("");
   let dsMode = $state<"table" | "sql">("table");
@@ -840,20 +841,30 @@
   }
 
   // ------------------------------------------------ add-dialog table / column dropdowns
-  async function refreshModalCatalog(mode: "connection" | "database" | "schema" | "refresh" = "connection") {
+  async function refreshModalCatalog(mode: "connection" | "database" | "schema" | "refresh" | "edit" = "connection") {
+    const keep = mode === "edit" ? { db: dsDb, schema: dsSchema, table: dsTable, x: dsX, y: dsY, columns: [...dsColumns] } : null;
     const seq = ++modalTablesSeq;
     modalColsSeq++;
-    dsTable = "";
-    dsColumns = [];
-    dsHints = [];
-    dsX = "";
-    dsY = "";
-    dsColsError = "";
+    if (mode !== "edit") {
+      dsTable = "";
+      dsColumns = [];
+      dsHints = [];
+      dsX = "";
+      dsY = "";
+      dsColsError = "";
+    }
     dsColsLoading = false;
     dsTables = { loading: true, items: [] };
     const conn = connById(dsConnId);
     if (!conn || !conn.connected) {
-      dsTables = { loading: false, items: [], error: !conn ? "请选择数据库连接" : "连接未打开：请先在 DBX 中打开连接" };
+      if (keep) {
+        dsTables = { loading: false, items: keep.table ? [keep.table] : [], error: !conn ? "原连接在当前 DBX 中不可用（仅可查看配置；无法重新取数）" : "连接未打开：请先在 DBX 中打开连接" };
+        dsTable = keep.table;
+        dsX = keep.x;
+        dsY = keep.y;
+      } else {
+        dsTables = { loading: false, items: [], error: !conn ? "请选择数据库连接" : "连接未打开：请先在 DBX 中打开连接" };
+      }
       return;
     }
     if (mode === "connection") {
@@ -876,6 +887,35 @@
     // 3) tables of that database / schema
     const entry = await ensureTables(conn.id, dsDb || conn.database || null, dsSchema || conn.schema || null, true);
     if (seq !== modalTablesSeq) return;
+    if (mode === "edit") {
+      // Editing keeps the saved selection (table may no longer be listed; keep it as an option).
+      const tableOptions = keep?.table && !entry.items.includes(keep.table) ? [keep.table, ...entry.items] : entry.items;
+      dsTables = { loading: false, items: tableOptions, error: entry.error };
+      dsColumns = keep?.columns ?? dsColumns;
+      dsX = keep?.x ?? dsX;
+      dsY = keep?.y ?? dsY;
+      if (!dsTable) dsTable = tableOptions[0] ?? "";
+      if (dsTable) {
+        const colSeq = ++modalColsSeq;
+        dsColsLoading = true;
+        try {
+          const { columns, hints } = await loadTableColumns(conn, dsTable, dsDb.trim() || conn.database || null, dsSchema.trim() || conn.schema || null);
+          if (colSeq !== modalColsSeq) return;
+          dsColumns = columns;
+          dsHints = hints;
+          if (!columns.includes(dsX)) dsX = columns[0] ?? "";
+          if (!columns.includes(dsY)) {
+            const yIdx = hints.findIndex((v, i) => v && columns[i] !== dsX);
+            dsY = yIdx >= 0 ? columns[yIdx] : (columns.find((c) => c !== dsX) ?? "");
+          }
+        } catch (e) {
+          if (colSeq === modalColsSeq) dsColsError = errorText(e);
+        } finally {
+          if (colSeq === modalColsSeq) dsColsLoading = false;
+        }
+      }
+      return;
+    }
     dsTables = { loading: false, items: entry.items, error: entry.error };
     if (entry.items.length) {
       dsTable = entry.items[0];
@@ -1379,57 +1419,179 @@
     void refreshConnections();
   }
 
+  /** 编辑已有数据源：打开与“添加数据源”相同的弹窗，但预填当前配置并保留勾选。 */
+  function openEditDataset(ds: Dataset) {
+    if (refreshingId) {
+      toast("正在取数中，请稍候", "err");
+      return;
+    }
+    dsIntent = "edit";
+    editingDsId = ds.id;
+    dsConnId = ds.connectionId || "";
+    dsName = ds.name || "";
+    dsMode = ds.mode === "sql" ? "sql" : "table";
+    dsDb = ds.database || "";
+    dsSchema = ds.schema || "";
+    dsTable = ds.table || "";
+    dsSql = ds.sql || "";
+    dsMaxRows = ds.maxRows ?? 5000;
+    dsColumns = [...(ds.columns || [])];
+    dsHints = [];
+    dsX = ds.xField || "";
+    dsY = ds.yField || "";
+    dsColsError = "";
+    dsTables = { loading: false, items: ds.table ? [ds.table] : [] };
+    dsModal = true;
+    void refreshModalCatalog("edit");
+    void refreshConnections();
+  }
+
   async function confirmAddDataset() {
     if (dsAdding) return;
     const creatingChart = dsIntent === "chart";
+    const editing = dsIntent === "edit";
     const chart = selectedChart;
     if (!creatingChart && !chart) return;
+    const target = editing ? chart?.datasets.find((d) => d.id === editingDsId) ?? null : null;
+    if (editing && !target) {
+      toast("数据源不存在或已被删除", "err");
+      dsModal = false;
+      return;
+    }
     if (creatingChart && !projectId) {
       toast("请先选择或新建一个项目", "err");
       return;
     }
-    const conn = connections?.find((c) => c.id === dsConnId);
-    if (!conn) {
-      toast("请选择数据库连接", "err");
-      return;
+    const conn = connections?.find((c) => c.id === dsConnId) ?? null;
+    const connOpen = !!conn && conn.connected;
+    const mode: "table" | "sql" = creatingChart ? "table" : dsMode;
+    if (!creatingChart && !editing) {
+      if (!conn) {
+        toast("请选择数据库连接", "err");
+        return;
+      }
+      if (!conn.connected) {
+        toast("连接未打开：请先在 DBX 中打开该连接", "err");
+        return;
+      }
     }
-    if (!conn.connected) {
-      toast("连接未打开：请先在 DBX 中打开该连接", "err");
-      return;
-    }
-    if (dsMode === "table" && !dsTable.trim()) {
+    const table = dsTable.trim();
+    const sqlText = dsSql || "";
+    const dbVal = dsDb.trim() || conn?.database || (target?.database ?? null) || null;
+    const schVal = dsSchema.trim() || conn?.schema || (target?.schema ?? null) || null;
+    const xVal = dsX || "";
+    const yVal = dsY || "";
+    const maxRowsVal = Math.min(5000, Math.max(1, Number(dsMaxRows) || 5000));
+    if (mode === "table" && !table) {
       toast("请先选择表", "err");
       return;
     }
-    if (dsMode === "sql" && !dsSql.trim()) {
+    if (mode === "sql" && !sqlText.trim()) {
       toast("请填写只读 SQL", "err");
+      return;
+    }
+
+    // ---------------- edit existing dataset ----------------
+    if (editing && target) {
+      const sameConn = (target.connectionId ?? null) === (dsConnId || null);
+      const sourceChanged =
+        target.mode !== mode ||
+        (target.table || "") !== table ||
+        (target.sql || "") !== (mode === "sql" ? sqlText : target.sql || "") ||
+        (target.database ?? null) !== dbVal ||
+        (target.schema ?? null) !== schVal ||
+        !sameConn;
+      const mappingChanged = (target.xField || "") !== xVal || (target.yField || "") !== yVal;
+      const nameVal = dsName.trim() || target.name;
+      if (!connOpen) {
+        if (!sameConn) {
+          toast("请选择一个已打开的数据库连接", "err");
+          return;
+        }
+        if (sourceChanged || mappingChanged || (target.maxRows ?? 5000) !== maxRowsVal) {
+          toast("原连接在当前 DBX 中不可用或未打开，无法重新取数；此时只能修改名称", "err");
+          return;
+        }
+        target.name = nameVal;
+        dsModal = false;
+        dsIntent = "dataset";
+        editingDsId = null;
+        onChartChanged();
+        toast("已保存名称（原连接不可用，未重新取数）");
+        return;
+      }
+      const oldCacheId = target.cacheId;
+      Object.assign(target, {
+        name: nameVal,
+        connectionId: conn!.id,
+        conn: `${conn!.dbType || "DB"} · ${conn!.name}`,
+        connKey: connKeyOf(conn!.dbType),
+        database: dbVal,
+        schema: schVal,
+        mode,
+        table,
+        sql: mode === "sql" ? sqlText : "",
+        columns: mode === "table" ? [...dsColumns] : target.columns || [],
+        xField: xVal,
+        yField: yVal,
+        maxRows: maxRowsVal,
+        error: undefined,
+      });
+      if (sourceChanged || mappingChanged) {
+        // Source or mapping changed: old data/cache is stale — clear it and fetch again.
+        target.xValues = [];
+        target.values = [];
+        target.rows = 0;
+        target.fetchedAt = "";
+        target.truncated = false;
+        target.cacheId = null;
+        target.totalRows = null;
+        target.fetchedRows = 0;
+        target.displayMode = undefined;
+        target.fetchStrategy = "";
+        target.sortKey = "";
+        target.pageSize = undefined;
+        if (oldCacheId) void call("datasets/delete", { datasetId: oldCacheId }, 10000).catch(() => {});
+      }
+      dsModal = false;
+      dsIntent = "dataset";
+      editingDsId = null;
+      onChartChanged();
+      toast(sourceChanged || mappingChanged ? "已保存修改，重新取数…" : "已保存修改");
+      if (sourceChanged || mappingChanged) await refreshDataset(target);
+      return;
+    }
+
+    // ---------------- add dataset / 表转图表 ----------------
+    if (!conn || !connOpen) {
+      toast("请选择一个已打开的数据库连接", "err");
       return;
     }
     dsAdding = true;
     try {
-      const name = creatingChart ? dsTable.trim() : dsName.trim() || (dsMode === "table" ? dsTable.trim() : "数据集");
+      const name = creatingChart ? table : dsName.trim() || (mode === "table" ? table : "数据集");
       const draft = emptyDataset({
         name,
         connectionId: conn.id,
         conn: `${conn.dbType || "DB"} · ${conn.name}`,
         connKey: connKeyOf(conn.dbType),
-        database: dsDb.trim() || conn.database || null,
-        schema: dsSchema.trim() || conn.schema || null,
-        mode: creatingChart ? "table" : dsMode,
-        table: dsTable.trim(),
-        sql: dsMode === "sql" ? dsSql : "",
-        columns: dsMode === "table" ? [...dsColumns] : [],
-        xField: dsMode === "table" ? dsX : "",
-        yField: dsMode === "table" ? dsY : "",
-        maxRows: Math.min(5000, Math.max(1, Number(dsMaxRows) || 5000)),
+        database: dbVal,
+        schema: schVal,
+        mode,
+        table,
+        sql: mode === "sql" ? sqlText : "",
+        columns: mode === "table" ? [...dsColumns] : [],
+        xField: mode === "table" ? xVal : "",
+        yField: mode === "table" ? yVal : "",
+        maxRows: maxRowsVal,
       });
       if (creatingChart) {
-        const kind: ChartKind = /date|time|month|year|day|日期|时间|月份|年/i.test(dsX) ? "line" : "bar";
-        const title = `${dsTable.trim()} · 图表`;
+        const kind: ChartKind = /date|time|month|year|day|日期|时间|月份|年/i.test(xVal) ? "line" : "bar";
+        const title = `${table} · 图表`;
         const doc = defaultChartDoc(kind, title);
         doc.title = title;
-        doc.xName = dsX || "X";
-        doc.yName = dsY || "Y";
+        doc.xName = xVal || "X";
+        doc.yName = yVal || "Y";
         doc.datasets = [draft];
         const pid = projectId || projects[0]?.id;
         if (!pid) throw new Error("没有可用的项目");
@@ -1816,6 +1978,7 @@
           onTableChange={(ds) => void onDatasetTableChange(ds)}
           onReloadTables={(ds) => void reloadDatasetTables(ds)}
           onSetDisplayMode={(ds, mode) => void setDatasetDisplayMode(ds, mode)}
+          onEditDataset={(ds) => openEditDataset(ds)}
         />
       {:else if project}
         <aside class="wb-config">
@@ -1873,15 +2036,17 @@
 
   <!-- 添加数据源弹窗 -->
   {#if dsModal}
-    <div class="modal-overlay" role="dialog" aria-modal="true" aria-label={dsIntent === "chart" ? "表转图表" : "添加数据源"} onclick={(e) => { if (e.target === e.currentTarget) dsModal = false; }}>
+    <div class="modal-overlay" role="dialog" aria-modal="true" aria-label={dsIntent === "chart" ? "表转图表" : dsIntent === "edit" ? "编辑数据源" : "添加数据源"} onclick={(e) => { if (e.target === e.currentTarget) dsModal = false; }}>
       <div class="modal-box">
         <div class="modal-head">
-          <h3>{dsIntent === "chart" ? "表转图表" : "添加数据源"}</h3>
+          <h3>{dsIntent === "chart" ? "表转图表" : dsIntent === "edit" ? "编辑数据源" : "添加数据源"}</h3>
           <button class="modal-close" onclick={() => (dsModal = false)} aria-label="关闭">×</button>
         </div>
         <div class="modal-body">
           {#if dsIntent === "chart"}
             <p class="hint" style="margin-top:0">选择连接、数据库、Schema 和表 → 新建图表「<b>{dsTable || "表名"} · 图表</b>」并预填表模式数据源，随后自动按只读 SELECT 取数。图表类型按 X 字段自动推荐（时间类字段用折线图，其余用柱状图），X / Y 字段可先确认再生成。</p>
+          {:else if dsIntent === "edit"}
+            <p class="hint" style="margin-top:0">查看并修改该数据源的完整配置：连接、数据库 / Schema、表或只读 SQL、X / Y 字段、行数上限与名称。修改取数方式、连接或字段映射后保存会清空旧数据并重新取数；仅修改名称不会重新取数。</p>
           {/if}
           {#if !connections}
             <div class="notice warn">当前宿主未提供连接列表（需要 host.connections:read 与 connectionsApi），无法添加数据源。</div>
@@ -1896,6 +2061,9 @@
             <div class="field">
               <label for="ds-conn">数据库连接（DBX 已保存 · 仅可使用已打开的 SQL 连接）<button type="button" class="link-btn" onclick={(e) => { e.preventDefault(); void refreshConnections(); }}>刷新状态</button></label>
               <select id="ds-conn" class="select" value={dsConnId} onchange={(e) => { dsConnId = e.currentTarget.value; void refreshModalCatalog("connection"); }}>
+                {#if dsConnId && !connections.some((c) => c.id === dsConnId)}
+                  <option value={dsConnId}>原连接（当前不可用）</option>
+                {/if}
                 {#each connections as c}
                   <option value={c.id} disabled={!c.connected}>{c.dbType || "DB"} · {c.name}{c.connected ? "（已打开）" : "（未打开）"}</option>
                 {/each}
@@ -1981,6 +2149,8 @@
             <p class="hint">
               {#if dsIntent === "chart"}
                 确认后新建图表并预填数据源，随即执行 COUNT(*) 与只读查询取数（超过每页行数会弹出分页取数设置）；写操作、DDL 与多语句会被 DBX 宿主拒绝；首次使用该连接时由 DBX 弹窗授权只读访问。
+              {:else if dsIntent === "edit"}
+                修改连接、取数方式、表 / SQL 或 X / Y 字段并保存后会清空该数据源的旧数据与缓存并重新取数（超过每页行数会弹出分页取数设置）；只改名称 / 行数上限不会重新取数。所有查询仍经 DBX 只读闸门。
               {:else}
                 确认后通过 host.data:read 执行单条只读查询（默认最多 5000 行，受 DBX 宿主单次上限与 8 MiB 响应限制）；写操作、DDL 与多语句会被 DBX 宿主拒绝；首次使用该连接时由 DBX 弹窗授权只读访问。
               {/if}
@@ -1989,8 +2159,8 @@
         </div>
         <div class="modal-foot">
           <button class="btn-ghost" onclick={() => (dsModal = false)}>取消</button>
-          <button class="btn-primary" disabled={!connections || !connections.length || dsAdding || !connections.some((c) => c.id === dsConnId && c.connected)} onclick={() => void confirmAddDataset()}>
-            {#if dsAdding}{dsIntent === "chart" ? "生成中…" : "添加中…"}{:else}{dsIntent === "chart" ? "生成图表并取数" : "添加并取数"}{/if}
+          <button class="btn-primary" disabled={!connections || !connections.length || dsAdding || (dsIntent !== "edit" && !connections.some((c) => c.id === dsConnId && c.connected))} onclick={() => void confirmAddDataset()}>
+            {#if dsAdding}{dsIntent === "chart" ? "生成中…" : dsIntent === "edit" ? "保存中…" : "添加中…"}{:else}{dsIntent === "chart" ? "生成图表并取数" : dsIntent === "edit" ? "保存修改" : "添加并取数"}{/if}
           </button>
         </div>
       </div>

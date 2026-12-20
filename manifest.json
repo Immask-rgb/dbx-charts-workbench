@@ -7,7 +7,10 @@
   "publisher": "immask-rgb",
   "description": "基于 ECharts 的数据可视化工作台：项目树、多图表、实时配置、多数据源并列、测试图表与 AI 生成。",
   "icon": "assets/plugin.svg",
-  "engines": { "dbx": ">=0.5.68", "host_api": "1" },
+  "engines": {
+    "dbx": ">=0.5.68",
+    "host_api": "1"
+  },
   "permissions": [
     "host.workbench",
     "host.connections:read",
@@ -17,9 +20,14 @@
     "host.ai"
   ],
   "entrypoints": {
-    "ui": { "root": "ui", "entry": "ui/index.html" },
+    "ui": {
+      "root": "ui",
+      "entry": "ui/index.html"
+    },
     "backend": {
-      "protocol_versions": [1],
+      "protocol_versions": [
+        1
+      ],
       "transport": "stdio-jsonl",
       "executable": "bin/dbx-charts-backend"
     }
@@ -97,7 +105,11 @@
         }
       ],
       "workbench": "io.github.immask-rgb.charts.workbench",
-      "capabilities": ["test", "connect", "disconnect"]
+      "capabilities": [
+        "test",
+        "connect",
+        "disconnect"
+      ]
     },
     {
       "type": "mcp",
@@ -113,12 +125,65 @@
         }
       ],
       "tools": {
-        "chart_get_guide": { "toolset": "charts", "access": "read" },
-        "chart_list_projects": { "toolset": "charts", "access": "read" },
-        "chart_read": { "toolset": "charts", "access": "read" },
-        "chart_create_project": { "toolset": "charts", "access": "write" },
-        "chart_upsert": { "toolset": "charts", "access": "write" }
+        "chart_get_guide": {
+          "toolset": "charts",
+          "access": "read"
+        },
+        "chart_list_projects": {
+          "toolset": "charts",
+          "access": "read"
+        },
+        "chart_read": {
+          "toolset": "charts",
+          "access": "read"
+        },
+        "chart_create_project": {
+          "toolset": "charts",
+          "access": "write"
+        },
+        "chart_upsert": {
+          "toolset": "charts",
+          "access": "write"
+        }
       }
+    },
+    {
+      "type": "command",
+      "id": "io.github.immask-rgb.charts.open-workbench",
+      "label": "打开图表工作台",
+      "description": "在 DBX 顶部工具栏 / 命令面板中打开 DBX Charts 图表工作台。",
+      "icon": "assets/plugin.svg",
+      "action": {
+        "type": "open-workbench",
+        "workbench": "io.github.immask-rgb.charts.workbench"
+      }
+    },
+    {
+      "type": "menus",
+      "id": "io.github.immask-rgb.charts.menus",
+      "items": [
+        {
+          "location": "appToolbar",
+          "command": "io.github.immask-rgb.charts.open-workbench",
+          "group": "plugins",
+          "order": 20,
+          "default_visible": true
+        },
+        {
+          "location": "commandPalette",
+          "command": "io.github.immask-rgb.charts.open-workbench",
+          "group": "plugins",
+          "order": 20,
+          "default_visible": true
+        },
+        {
+          "location": "appSidebar",
+          "command": "io.github.immask-rgb.charts.open-workbench",
+          "group": "plugins",
+          "order": 20,
+          "default_visible": true
+        }
+      ]
     }
   ],
   "localizations": {
@@ -146,11 +211,18 @@
           "label": "图表工作区",
           "description": "图表工作区锚点连接：仅用于把图表 MCP 工具附加到 AI 会话，不需要网络或凭据。",
           "fields": {
-            "workspace_name": { "label": "工作区名称", "placeholder": "图表工作区" }
+            "workspace_name": {
+              "label": "工作区名称",
+              "placeholder": "图表工作区"
+            }
           }
         },
         "io.github.immask-rgb.charts.mcp": {
           "description": "图表工作区的 MCP 工具：AI 可读取图表规范、列出/读取项目、写入或更新图表文件。"
+        },
+        "io.github.immask-rgb.charts.open-workbench": {
+          "label": "打开图表工作台",
+          "description": "在 DBX 顶部工具栏 / 命令面板中打开 DBX Charts 图表工作台。"
         }
       }
     },
@@ -178,11 +250,18 @@
           "label": "Charts Workspace",
           "description": "Anchor connection used only to attach the charts MCP tools to an AI conversation. No network or credentials needed.",
           "fields": {
-            "workspace_name": { "label": "Workspace name", "placeholder": "Charts Workspace" }
+            "workspace_name": {
+              "label": "Workspace name",
+              "placeholder": "Charts Workspace"
+            }
           }
         },
         "io.github.immask-rgb.charts.mcp": {
           "description": "Charts workspace MCP tools: read chart guides, list/read projects and write or update chart files."
+        },
+        "io.github.immask-rgb.charts.open-workbench": {
+          "label": "Open Charts Workbench",
+          "description": "Open the DBX Charts workbench from the DBX toolbar / command palette."
         }
       }
     }

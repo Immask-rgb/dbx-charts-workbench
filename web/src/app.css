@@ -306,3 +306,5 @@ input,select,textarea{font-family:inherit;font-size:inherit;color:var(--ink)}
 .ds-display-label{font-size:10px;color:var(--muted);flex:none}
 .ds-view-seg button{padding:2px 8px;font-size:10.5px}
 .ds-display-note{font-size:10px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
+.ds-edit{flex:none;height:20px;padding:0 6px;border-radius:5px;color:var(--muted);font-size:10.5px;line-height:20px;border:1px solid transparent;background:transparent;cursor:pointer}
+.ds-edit:hover{background:#EEF4FF;color:var(--primary);border-color:#D6E4FF}

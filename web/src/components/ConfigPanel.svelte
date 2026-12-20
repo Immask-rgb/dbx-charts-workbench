@@ -16,6 +16,7 @@
     onTableChange,
     onReloadTables,
     onSetDisplayMode,
+    onEditDataset,
   }: {
     chart: ChartDoc;
     dataApiOk: boolean;
@@ -30,6 +31,7 @@
     onTableChange: (ds: Dataset) => void;
     onReloadTables: (ds: Dataset) => void;
     onSetDisplayMode: (ds: Dataset, mode: "downsample" | "raw") => void;
+    onEditDataset: (ds: Dataset) => void;
   } = $props();
 
   let baseOpen = $state(true);
@@ -158,6 +160,7 @@
             <div class="ds-head">
               <div class="ds-name" title={ds.name}><i class="fa-solid fa-database ico"></i><span class="ellipsis">{ds.name}</span></div>
               <span class="ds-conn-badge" class:mysql={ds.connKey === "mysql"} class:pg={ds.connKey === "pg"} class:sqlite={ds.connKey === "sqlite"} class:other={!["mysql", "pg", "sqlite"].includes(ds.connKey)} title={ds.conn}>{ds.conn}</span>
+              <button class="ds-edit" type="button" title="编辑数据源配置（连接、数据库 / Schema、表或 SQL、X / Y 字段、行数上限、名称）" aria-label={`编辑数据源 ${ds.name}`} onclick={() => onEditDataset(ds)}>编辑</button>
               <button class="ds-remove" type="button" title="移除数据源" aria-label={`移除数据源 ${ds.name}`} onclick={() => removeDataset(ds.id)}>×</button>
             </div>
             <div class="ds-modes" role="group" aria-label="取数方式">

@@ -25,6 +25,8 @@
   - 工作台顶栏「表转图表」按钮：选择连接 → 数据库 → Schema → 表 → X/Y 字段，一键新建图表「<表名> · 图表」并自动取数（图表类型按 X 字段推荐：时间类字段折线图，其余柱状图；大表会进入分页取数设置）
   - 也可在 DBX 连接树的表节点右键「用图表打开」，由宿主原生菜单打开工作台并预填数据源（需 DBX 已重启加载插件菜单；右键对象必须是具体的表节点）
 - **AI 助手**：工作区推荐问题；MCP 工具 `chart_get_guide`、`chart_list_projects`、`chart_read`、`chart_create_project`、`chart_upsert`；`external_tools: true`，外部 MCP 客户端（Claude Code / Cursor 等）可通过 DBX 的 MCP 服务器调用
+- **编辑数据源**：数据源卡片右上角「编辑」打开配置窗口，可查看并修改完整配置：连接、数据库 / Schema、表或只读 SQL、X / Y 字段、行数上限与名称；改动取数方式、连接或字段映射后保存会清空旧数据并重新取数（只改名称不重新取数）
+- **外部菜单入口**：manifest 声明 `command`（打开图表工作台）与 `menus` 项 —— 顶部工具栏（`appToolbar`）、命令面板（`commandPalette`）与侧栏（`appSidebar`），可在 DBX 中直接打开图表工作台（工具栏插件快捷方式需在 DBX 设置中启用「插件快捷方式」）
 - **导出图片（PNG）**：工作台图表卡片右上角下载按钮、测试图表弹窗「导出图片」、结果视图「导出图片」均可导出白底 2x PNG
 - **复制图表（树右键复制/粘贴）**：粘贴副本会带上完整数据快照；大数据集缓存独立复制一份（独立 `cacheId`），刷新或删除原图不影响副本
 - **「图表工作区」锚点连接**：纯本地的 connection-provider，不需要网络与凭据，用于把插件 MCP 工具附加到 AI 会话
@@ -156,6 +158,8 @@ The plugin is **strictly read-only**: it requests no database-write permissions,
 - **Table to chart**:
   - Workbench titlebar button "表转图表": pick connection → database → schema → table → X/Y fields, and create a chart "<table> · 图表" with a prefilled table-mode dataset that is fetched automatically (chart type follows the X field: time-like → line, otherwise bar; large tables open the paging dialog)
   - Or right-click a concrete table node in DBX's connection tree → "用图表打开" (host native menu; DBX must be restarted after installing/updating the plugin to pick up the new menu entry)
+- **Edit data source**: the "编辑" button on a data source card opens a config dialog showing and editing the full configuration: connection, database / schema, table or read-only SQL, X / Y fields, max rows and name; saving changes to the source or field mapping clears the old data/cache and refetches (renaming only does not refetch)
+- **External menu entries**: the manifest declares a `command` (open Charts Workbench) and `menus` items for the app toolbar (`appToolbar`), command palette (`commandPalette`) and sidebar (`appSidebar`), so the workbench can be opened directly from DBX (enable "plugin shortcuts" in DBX settings for toolbar placement)
 - **Export image (PNG)**: download button on each workbench chart card, "导出图片" in the test-chart dialog and in the result view (white background, 2x pixel ratio)
 - **Copy chart (tree copy/paste)**: the pasted copy keeps the full data snapshot; large-dataset caches are duplicated with their own `cacheId`, so refreshing or deleting the original does not affect the copy
 - **AI assistant**: workspace recommendations; MCP tools `chart_get_guide`, `chart_list_projects`, `chart_read`, `chart_create_project`, `chart_upsert`; `external_tools: true` lets external MCP clients (Claude Code / Cursor, etc.) call them through DBX's MCP server
