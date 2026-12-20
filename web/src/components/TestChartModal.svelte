@@ -1,6 +1,7 @@
 <script lang="ts">
   import EChart from "./EChart.svelte";
-  import { buildOption, downloadDataURL, kindLabel, safeFileName, validateChart } from "../lib/chart";
+  import { buildOption, kindLabel, safeFileName, validateChart } from "../lib/chart";
+  import { dataUrlToBytes, saveBytes } from "../lib/export";
   import type { ChartDoc } from "../lib/types";
 
   let { chart, onClose }: { chart: ChartDoc; onClose: () => void } = $props();
@@ -8,10 +9,14 @@
   let echart: any = null;
   let option = $derived(buildOption(chart));
 
-  function exportPng() {
+  async function exportPng() {
     const url = echart?.getDataURL?.({ pixelRatio: 2, backgroundColor: "#ffffff" });
     if (!url) return;
-    downloadDataURL(url, `${safeFileName(chart.title || chart.name, "chart")}.png`);
+    try {
+      await saveBytes(dataUrlToBytes(url), `${safeFileName(chart.title || chart.name, "chart")}.png`, "image/png");
+    } catch {
+      /* host save failed */
+    }
   }
   let checks = $derived(validateChart(chart));
   let empty = $derived(!chart.datasets?.length);

@@ -27,7 +27,7 @@
 - **AI 助手**：工作区推荐问题；MCP 工具 `chart_get_guide`、`chart_list_projects`、`chart_read`、`chart_create_project`、`chart_upsert`；`external_tools: true`，外部 MCP 客户端（Claude Code / Cursor 等）可通过 DBX 的 MCP 服务器调用
 - **编辑数据源**：数据源卡片右上角「编辑」打开配置窗口，可查看并修改完整配置：连接、数据库 / Schema、表或只读 SQL、X / Y 字段、行数上限与名称；改动取数方式、连接或字段映射后保存会清空旧数据并重新取数（只改名称不重新取数）
 - **外部菜单入口**：manifest 声明 `command`（打开图表工作台）与 `menus` 项 —— 顶部工具栏（`appToolbar`）、命令面板（`commandPalette`）与侧栏（`appSidebar`），可在 DBX 中直接打开图表工作台（工具栏插件快捷方式需在 DBX 设置中启用「插件快捷方式」）
-- **导出图片（PNG）**：工作台图表卡片右上角下载按钮、测试图表弹窗「导出图片」、结果视图「导出图片」均可导出白底 2x PNG
+- **导出 / 复制图片**：图表卡片右上角下载按钮、⋮ 菜单（复制图片 / 保存图片为 PNG / 导出数据为 CSV）、图表右键菜单、测试图表弹窗、结果视图均可导出白底 2x PNG 或复制完整图表图片；桌面端通过 DBX `fileTransfer`（原生保存对话框、分块写入）与 `copyImage`（系统剪贴板图片）完成，Dev/Web 宿主回退到浏览器下载；右键复制不再使用原生 canvas 复制（WebView 里会得到不完整/空白图片），复制的是 ECharts `getDataURL` 生成的完整图
 - **复制图表（树右键复制/粘贴）**：粘贴副本会带上完整数据快照；大数据集缓存独立复制一份（独立 `cacheId`），刷新或删除原图不影响副本
 - **「图表工作区」锚点连接**：纯本地的 connection-provider，不需要网络与凭据，用于把插件 MCP 工具附加到 AI 会话
 - **数据库 / Schema / 表 / 字段联动下拉**：元数据来自只读查询，随连接、数据库、Schema、表的选择自动刷新，并自动猜测 X / Y 字段
@@ -160,7 +160,7 @@ The plugin is **strictly read-only**: it requests no database-write permissions,
   - Or right-click a concrete table node in DBX's connection tree → "用图表打开" (host native menu; DBX must be restarted after installing/updating the plugin to pick up the new menu entry)
 - **Edit data source**: the "编辑" button on a data source card opens a config dialog showing and editing the full configuration: connection, database / schema, table or read-only SQL, X / Y fields, max rows and name; saving changes to the source or field mapping clears the old data/cache and refetches (renaming only does not refetch)
 - **External menu entries**: the manifest declares a `command` (open Charts Workbench) and `menus` items for the app toolbar (`appToolbar`), command palette (`commandPalette`) and sidebar (`appSidebar`), so the workbench can be opened directly from DBX (enable "plugin shortcuts" in DBX settings for toolbar placement)
-- **Export image (PNG)**: download button on each workbench chart card, "导出图片" in the test-chart dialog and in the result view (white background, 2x pixel ratio)
+- **Export / copy image**: download button on each workbench chart card, the ⋮ menu (copy image / save PNG / export CSV), the chart right-click menu, the test-chart dialog and the result view all export a white-background 2x PNG or copy the complete chart image; desktop DBX uses `fileTransfer` (native save dialog, chunked writes) and `copyImage` (system clipboard image), while the dev/web host falls back to a browser download; the custom right-click copy replaces native canvas copying (which yields incomplete/blank images in the WebView) by copying a full image generated from ECharts `getDataURL`
 - **Copy chart (tree copy/paste)**: the pasted copy keeps the full data snapshot; large-dataset caches are duplicated with their own `cacheId`, so refreshing or deleting the original does not affect the copy
 - **AI assistant**: workspace recommendations; MCP tools `chart_get_guide`, `chart_list_projects`, `chart_read`, `chart_create_project`, `chart_upsert`; `external_tools: true` lets external MCP clients (Claude Code / Cursor, etc.) call them through DBX's MCP server
 - **"图表工作区" anchor connection**: a purely local connection provider (no network, no credentials) used to attach the plugin's MCP tools to an AI conversation

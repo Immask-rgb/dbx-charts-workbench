@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import EChart from "./EChart.svelte";
-  import { buildOption, defaultChartDoc, downloadDataURL, emptyDataset, guessFields, kindLabel, safeFileName, toNumber, DEFAULT_WORKBENCH_ID } from "../lib/chart";
+  import { buildOption, defaultChartDoc, emptyDataset, guessFields, kindLabel, safeFileName, toNumber, DEFAULT_WORKBENCH_ID } from "../lib/chart";
+  import { copyPngBytes, dataUrlToBytes, saveBytes } from "../lib/export";
   import { errorText, type DbxEnv } from "../lib/dbx";
   import type { ChartDoc, ChartKind, FolderNode, Project, ProjectMeta } from "../lib/types";
 
@@ -36,6 +37,7 @@
   let snapshot = $state<Snapshot>({ columns: [], rows: [], truncated: false, sql: "", connectionId: null, database: null, schema: null });
   let chart = $state<ChartDoc | null>(null);
   let echart: any = null;
+  let chartMenu = $state<{ x: number; y: number } | null>(null);
   let tab = $state<"chart" | "grid">("chart");
   let projects = $state<ProjectMeta[]>([]);
   let projectId = $state("");
@@ -179,14 +181,37 @@
     saving = false;
   }
 
-  function exportChartPng() {
-    const url = echart?.getDataURL?.({ pixelRatio: 2, backgroundColor: "#ffffff" });
+  function pngUrl(): string | null {
+    return echart?.getDataURL?.({ pixelRatio: 2, backgroundColor: "#ffffff" }) ?? null;
+  }
+  async function exportChartPng() {
+    chartMenu = null;
+    const url = pngUrl();
     if (!url) {
       toast("图表尚未渲染完成，暂时无法导出图片", true);
       return;
     }
-    downloadDataURL(url, `${safeFileName(chartName, "查询结果图表")}.png`);
-    toast("已导出图片（PNG）");
+    try {
+      const res = await saveBytes(dataUrlToBytes(url), `${safeFileName(chartName, "查询结果图表")}.png`, "image/png");
+      toast(res === "saved" ? "已保存图片（PNG）" : "已取消保存");
+    } catch {
+      toast("保存图片失败", true);
+    }
+  }
+  async function copyChartPng() {
+    chartMenu = null;
+    const url = pngUrl();
+    if (!url) {
+      toast("图表尚未渲染完成，暂时无法复制图片", true);
+      return;
+    }
+    const ok = await copyPngBytes(dataUrlToBytes(url));
+    toast(ok ? "已复制完整图片到剪贴板" : "复制图片失败，可改用「导出图片」", !ok);
+  }
+  function onChartContextMenu(e: MouseEvent) {
+    if (snapshot.columns.length === 0 || snapshot.rows.length === 0) return;
+    e.preventDefault();
+    chartMenu = { x: Math.max(8, Math.min(e.clientX + 2, window.innerWidth - 210)), y: Math.max(8, Math.min(e.clientY + 2, window.innerHeight - 110)) };
   }
 
   async function copySql() {
@@ -260,6 +285,8 @@
   let previewRows = $derived(snapshot.rows.slice(0, 500));
 </script>
 
+<svelte:window onclick={() => (chartMenu = null)} onkeydown={(e) => { if (e.key === "Escape") chartMenu = null; }} />
+
 <div class="wb-app">
   <div class="wb-titlebar">
     <div class="wb-title-left">
@@ -290,12 +317,13 @@
       <div class="res-body">
         {#if tab === "chart"}
           <div class="res-chart-wrap">
-            <div class="res-chart-main">
+            <div class="res-chart-main" oncontextmenu={onChartContextMenu}>
               <div class="res-chart-head">
                 <b>{chartName}</b>
                 <span class="badge-soft">{kindLabel(chart.kind)} · 按列类型自动推荐</span>
                 <button class="tool-btn" type="button" onclick={() => (tab = "grid")}><i class="fa-solid fa-table"></i> 数据表格</button>
-                <button class="tool-btn" type="button" disabled={snapshot.columns.length === 0 || snapshot.rows.length === 0} onclick={exportChartPng}><i class="fa-solid fa-download"></i> 导出图片</button>
+                <button class="tool-btn" type="button" disabled={snapshot.columns.length === 0 || snapshot.rows.length === 0} onclick={() => void copyChartPng()}><i class="fa-regular fa-copy"></i> 复制图片</button>
+                <button class="tool-btn" type="button" disabled={snapshot.columns.length === 0 || snapshot.rows.length === 0} onclick={() => void exportChartPng()}><i class="fa-solid fa-download"></i> 导出图片</button>
               </div>
               {#if snapshot.columns.length === 0 || snapshot.rows.length === 0}
                 <div class="empty-state">结果快照没有可用的列或行，无法生成图表。</div>
@@ -346,6 +374,13 @@
           </div>
         {/if}
       </div>
+    </div>
+  {/if}
+
+  {#if chartMenu}
+    <div class="chart-menu" style={`left:${chartMenu.x}px;top:${chartMenu.y}px`} role="menu" onclick={(e) => e.stopPropagation()}>
+      <button class="chart-menu-item" type="button" role="menuitem" onclick={() => void copyChartPng()}><i class="fa-regular fa-copy"></i> 复制图片（完整图表）</button>
+      <button class="chart-menu-item" type="button" role="menuitem" onclick={() => void exportChartPng()}><i class="fa-solid fa-download"></i> 保存图片为 PNG…</button>
     </div>
   {/if}
 

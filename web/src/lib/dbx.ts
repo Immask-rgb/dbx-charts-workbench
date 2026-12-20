@@ -21,6 +21,15 @@ export interface DbxApi {
   openWorkbench?(id: string, context?: unknown): Promise<any>;
   setTitle?(title: string | null): Promise<any>;
   copy?(text: string): Promise<any>;
+  /** Clipboard image write (desktop host; gated by capabilities.clipboardImageWrite). */
+  copyImage?(options: any, data?: any): Promise<any>;
+  /** File save transfer handles (desktop host; gated by capabilities.fileTransfer.beginSave). */
+  fileTransfer?: {
+    beginSave?(options: { name?: string; contentType?: string; size?: number }): Promise<{ handleId: string; chunkBytes?: number } | null>;
+    write?(handleId: string, offset: number, data: Uint8Array | string): Promise<any>;
+    finish?(handleId: string): Promise<any>;
+    cancel?(handleId: string): Promise<any>;
+  };
   ai?: {
     openConversation?(opts: any): Promise<any>;
     setRecommendations?(opts: any): Promise<any>;
