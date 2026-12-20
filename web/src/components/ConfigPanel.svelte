@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { PALETTES, PALETTE_LABELS, kindLabel } from "../lib/chart";
-  import type { ChartDoc, Dataset } from "../lib/types";
+  import { PALETTES, PALETTE_LABELS, kindLabel, scatterFitInfo } from "../lib/chart";
+  import type { ChartDoc, Dataset, ScatterFit } from "../lib/types";
 
   let {
     chart,
@@ -41,6 +41,11 @@
   let isPie = $derived(chart.kind === "pie");
   let isHbar = $derived(chart.kind === "hbar");
   let selectedKindLabel = $derived(kindLabel(chart.kind));
+  let fitInfo = $derived(chart.kind === "scatter" ? scatterFitInfo(chart) : { points: 0, fit: null });
+  function scatterFit(force = false): ScatterFit {
+    if (!chart.fit || force) chart.fit = { enabled: false, degree: 1, outliers: true, threshold: 3, ...(chart.fit || {}) };
+    return chart.fit!;
+  }
 
   function removeDataset(id: string) {
     const idx = chart.datasets.findIndex((d) => d.id === id);
@@ -140,6 +145,38 @@
             启用右侧 Y 轴（第 2 个系列映射到右轴）
           </label>
           {#if isHbar}<p class="hint">条形图暂不使用右侧 Y 轴。</p>{/if}
+          {#if chart.kind === "scatter"}
+            <div class="fit-box">
+              <div class="fit-head">
+                <span class="fit-title">散点拟合与离群点</span>
+                <span class="fit-stat">{#if fitInfo.fit}R² = {fitInfo.fit.r2.toFixed(3)} · 离群 {fitInfo.fit.outliers.length} / {fitInfo.fit.n}{:else if chart.fit?.enabled}点数不足（至少 3 个数值点）{:else}未启用{/if}</span>
+              </div>
+              <label class="check">
+                <input type="checkbox" checked={chart.fit?.enabled ?? false} onchange={(e) => { scatterFit().enabled = e.currentTarget.checked; onChanged(); }} />
+                拟合并绘制拟合曲线
+              </label>
+              {#if chart.fit?.enabled}
+                <div class="field-row">
+                  <div class="field">
+                    <label for="cfg-fit-degree">拟合方式</label>
+                    <select id="cfg-fit-degree" class="select" value={String(chart.fit?.degree ?? 1)} onchange={(e) => { scatterFit().degree = e.currentTarget.value === "2" ? 2 : 1; onChanged(); }}>
+                      <option value="1">线性（一次）</option>
+                      <option value="2">二次多项式</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="cfg-fit-threshold">离群阈值（σ 倍数）</label>
+                    <input id="cfg-fit-threshold" class="input" type="number" min="0.5" max="10" step="0.5" value={chart.fit?.threshold ?? 3} onchange={(e) => { const v = Number(e.currentTarget.value); scatterFit().threshold = Number.isFinite(v) ? Math.min(10, Math.max(0.5, v)) : 3; onChanged(); }} />
+                  </div>
+                </div>
+                <label class="check">
+                  <input type="checkbox" checked={chart.fit?.outliers ?? true} onchange={(e) => { scatterFit().outliers = e.currentTarget.checked; onChanged(); }} />
+                  标记离群点（残差 &gt; 阈值 × 稳健标准差）
+                </label>
+                <p class="hint" style="margin:2px 0 0">对当前全部可见散点做最小二乘拟合；离群点按残差中位数绝对偏差（MAD，×1.4826）判定，阈值越小标记越多。{fitInfo.fit ? `共 ${fitInfo.fit.n} 点，离群 ${fitInfo.fit.outliers.length} 个。` : ""}</p>
+              {/if}
+            </div>
+          {/if}
         {/if}
       </div>
     </section>

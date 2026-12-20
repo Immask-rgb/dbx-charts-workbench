@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import ChartBlock from "./ChartBlock.svelte";
+  import ChartViewer from "./ChartViewer.svelte";
   import ConfigPanel from "./ConfigPanel.svelte";
   import TestChartModal from "./TestChartModal.svelte";
   import NewChartView from "./NewChartView.svelte";
@@ -109,6 +110,9 @@
   let promptDlg = $state<PromptDlg | null>(null);
   let confirmDlg = $state<ConfirmDlg | null>(null);
   let testOpen = $state(false);
+  // large chart viewer (opened from a chart card's open button / double click)
+  let openedChartId = $state<string | null>(null);
+  let openedChart = $derived(openedChartId ? docs[openedChartId] ?? null : null);
 
   // plugin settings + large-dataset fetch state
   let settings = $state<Settings>({ ...DEFAULT_SETTINGS });
@@ -1950,7 +1954,7 @@
           <div class="chart-grid">
             {#each project.charts as c (c.id)}
               {#if docs[c.id]}
-                <ChartBlock doc={docs[c.id]} selected={selectedChartId === c.id} onSelect={() => void selectChart(c.id)} />
+                <ChartBlock doc={docs[c.id]} selected={selectedChartId === c.id} onSelect={() => void selectChart(c.id)} onOpen={() => (openedChartId = c.id)} />
               {:else}
                 <div class="chart-skeleton"><span class="spinner"></span></div>
               {/if}
@@ -2198,6 +2202,11 @@
         </div>
       </div>
     </div>
+  {/if}
+
+  <!-- 图表大图查看（类似结果视图的大图页） -->
+  {#if openedChart}
+    <ChartViewer chart={openedChart} onClose={() => (openedChartId = null)} />
   {/if}
 
   <!-- 分页取数设置 -->

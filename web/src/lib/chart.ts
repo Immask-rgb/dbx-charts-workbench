@@ -91,6 +91,7 @@ export function defaultChartDoc(kind: ChartKind, name: string): ChartDoc {
     xName: "X",
     yName: "Y",
     datasets: [],
+    fit: { enabled: false, degree: 1, outliers: true, threshold: 3 },
   };
 }
 
@@ -538,7 +539,7 @@ function tooltipBase(trigger: "axis" | "item") {
   };
 }
 
-function legendBase(doc: ChartDoc) {
+function legendBase(doc: ChartDoc, extra: string[] = []) {
   return {
     show: doc.legend !== false,
     top: 2,
@@ -548,8 +549,145 @@ function legendBase(doc: ChartDoc) {
     itemGap: 14,
     icon: "roundRect",
     textStyle: { color: "#4E5969", fontSize: 11 },
-    data: doc.datasets.map((d) => d.name),
+    data: [...doc.datasets.map((d) => d.name), ...extra],
   };
+}
+
+// ---------------------------------------------------------------------------
+// Scatter fitting (least squares polynomial, degree 1 / 2) + robust outliers
+// ---------------------------------------------------------------------------
+
+export interface ScatterPoint {
+  x: number;
+  y: number;
+}
+
+export interface ScatterFitResult {
+  degree: number;
+  coeffs: number[];
+  n: number;
+  r2: number;
+  /** robust residual scale (1.4826 * MAD) */
+  sigma: number;
+  threshold: number;
+  residuals: number[];
+  outliers: ScatterPoint[];
+  predict: (x: number) => number;
+  xMin: number;
+  xMax: number;
+}
+
+function solveLinearSystem(a: number[][], b: number[]): number[] | null {
+  const n = b.length;
+  const m = a.map((row, i) => [...row, b[i]]);
+  for (let col = 0; col < n; col += 1) {
+    let piv = col;
+    for (let r = col + 1; r < n; r += 1) if (Math.abs(m[r][col]) > Math.abs(m[piv][col])) piv = r;
+    if (Math.abs(m[piv][col]) < 1e-12) return null;
+    [m[col], m[piv]] = [m[piv], m[col]];
+    for (let r = 0; r < n; r += 1) {
+      if (r === col) continue;
+      const f = m[r][col] / m[col][col];
+      if (!f) continue;
+      for (let c = col; c <= n; c += 1) m[r][c] -= f * m[col][c];
+    }
+  }
+  return m.map((row, i) => row[n] / row[i]);
+}
+
+function medianOf(sorted: number[]): number {
+  const n = sorted.length;
+  if (!n) return 0;
+  return n % 2 ? sorted[(n - 1) / 2] : (sorted[n / 2 - 1] + sorted[n / 2]) / 2;
+}
+
+/** All finite numeric (x, y) pairs across the chart datasets. */
+export function collectScatterPoints(datasets: Array<{ xValues?: unknown[]; values?: unknown[] }>): ScatterPoint[] {
+  const pts: ScatterPoint[] = [];
+  for (const ds of datasets || []) {
+    const xs = ds.xValues || [];
+    const ys = ds.values || [];
+    for (let i = 0; i < xs.length; i += 1) {
+      const x = toNumber(xs[i]);
+      const y = toNumber(ys[i]);
+      if (x !== null && y !== null) pts.push({ x, y });
+    }
+  }
+  return pts;
+}
+
+/**
+ * Least-squares polynomial fit (degree 1 or 2) with robust outlier detection.
+ * sigma = 1.4826 * MAD(residuals) (falls back to RMS residual when MAD = 0);
+ * a point is an outlier when |residual - median(residual)| > threshold * sigma.
+ */
+export function fitScatterPoints(points: ScatterPoint[], degree: 1 | 2 = 1, threshold = 3): ScatterFitResult | null {
+  const n = points.length;
+  const deg = degree === 2 ? 2 : 1;
+  const size = deg + 1;
+  if (n < size + 1) return null;
+  const sx = new Array(2 * deg + 1).fill(0);
+  for (const p of points) {
+    let xp = 1;
+    for (let k = 0; k <= 2 * deg; k += 1) {
+      sx[k] += xp;
+      xp *= p.x;
+    }
+  }
+  const sy = new Array(size).fill(0);
+  for (const p of points) {
+    let xp = 1;
+    for (let k = 0; k <= deg; k += 1) {
+      sy[k] += p.y * xp;
+      xp *= p.x;
+    }
+  }
+  const A: number[][] = [];
+  for (let r = 0; r < size; r += 1) {
+    const row: number[] = [];
+    for (let c = 0; c < size; c += 1) row.push(sx[r + c]);
+    A.push(row);
+  }
+  const coeffs = solveLinearSystem(A, sy);
+  if (!coeffs || coeffs.some((c) => !Number.isFinite(c))) return null;
+  const predict = (x: number) => {
+    let v = 0;
+    for (let k = coeffs.length - 1; k >= 0; k -= 1) v = v * x + coeffs[k];
+    return v;
+  };
+  const residuals = points.map((p) => p.y - predict(p.x));
+  const meanY = points.reduce((s, p) => s + p.y, 0) / n;
+  let ssRes = 0;
+  let ssTot = 0;
+  for (let i = 0; i < n; i += 1) {
+    ssRes += residuals[i] * residuals[i];
+    ssTot += (points[i].y - meanY) ** 2;
+  }
+  const r2 = ssTot > 1e-12 ? 1 - ssRes / ssTot : ssRes < 1e-12 ? 1 : 0;
+  const sorted = [...residuals].sort((a, b) => a - b);
+  const med = medianOf(sorted);
+  const absDev = residuals.map((r) => Math.abs(r - med)).sort((a, b) => a - b);
+  let sigma = 1.4826 * medianOf(absDev);
+  if (!(sigma > 1e-12)) sigma = Math.sqrt(ssRes / Math.max(1, n - size));
+  if (!(sigma > 1e-12)) sigma = 1e-12;
+  const t = Math.min(10, Math.max(0.5, Number(threshold) || 3));
+  const outliers: ScatterPoint[] = [];
+  for (let i = 0; i < n; i += 1) if (Math.abs(residuals[i] - med) > t * sigma) outliers.push(points[i]);
+  let xMin = Infinity;
+  let xMax = -Infinity;
+  for (const p of points) {
+    if (p.x < xMin) xMin = p.x;
+    if (p.x > xMax) xMax = p.x;
+  }
+  return { degree: deg, coeffs, n, r2, sigma, threshold: t, residuals, outliers, predict, xMin, xMax };
+}
+
+/** Fit info for a chart document according to its scatter `fit` config. */
+export function scatterFitInfo(doc: ChartDoc): { points: number; fit: ScatterFitResult | null } {
+  const points = collectScatterPoints(doc.datasets || []);
+  const cfg = doc.fit;
+  if (!cfg?.enabled || points.length < 3) return { points: points.length, fit: null };
+  return { points: points.length, fit: fitScatterPoints(points, cfg.degree === 2 ? 2 : 1, cfg.threshold ?? 3) };
 }
 
 /** Build the full ECharts option for a chart document. */
@@ -640,7 +778,7 @@ export function buildOption(doc: ChartDoc): any {
   });
 
   if (doc.kind === "scatter") {
-    const series = doc.datasets.map((ds, i) => {
+    const series: any[] = doc.datasets.map((ds, i) => {
       const data = (ds.xValues || [])
         .map((x, idx) => [toNumber(x), toNumber(ds.values?.[idx])])
         .filter((p) => p[0] !== null && p[1] !== null);
@@ -660,6 +798,52 @@ export function buildOption(doc: ChartDoc): any {
         data,
       };
     });
+    // Scatter fit curve + outlier marking (least-squares polynomial, robust MAD outliers)
+    const fitInfo = scatterFitInfo(doc);
+    const extraLegend: string[] = [];
+    if (fitInfo.fit) {
+      const fit = fitInfo.fit;
+      const fitName = fit.degree === 1 ? "拟合直线（线性）" : "拟合曲线（二次）";
+      const samples = fit.degree === 1 ? 2 : 80;
+      const fitData: [number, number][] = [];
+      for (let k = 0; k < samples; k += 1) {
+        const x = samples === 2 ? (k === 0 ? fit.xMin : fit.xMax) : fit.xMin + ((fit.xMax - fit.xMin) * k) / (samples - 1);
+        fitData.push([x, fit.predict(x)]);
+      }
+      series.push({
+        name: fitName,
+        type: "line",
+        showSymbol: false,
+        symbol: "none",
+        smooth: false,
+        connectNulls: false,
+        lineStyle: { width: 2.2, color: "#FA8C16" },
+        itemStyle: { color: "#FA8C16" },
+        emphasis: { disabled: true },
+        z: 5,
+        data: fitData,
+      });
+      extraLegend.push(fitName);
+      if ((doc.fit?.outliers ?? true) && fit.outliers.length) {
+        const outName = `离群点（${fit.outliers.length} 个）`;
+        const manyOut = fit.outliers.length > 2000;
+        series.push({
+          name: outName,
+          type: "scatter",
+          symbol: manyOut ? "circle" : "diamond",
+          symbolSize: manyOut ? 6 : 12,
+          large: manyOut,
+          largeThreshold: 2000,
+          progressive: 400,
+          progressiveThreshold: 3000,
+          emphasis: { disabled: true },
+          itemStyle: { color: "#E5484D", opacity: 0.95 },
+          z: 6,
+          data: fit.outliers.map((p) => [p.x, p.y]),
+        });
+        extraLegend.push(outName);
+      }
+    }
     const xAxis = valueAxis({ name: doc.xName, nameGap: 28, splitLine: { show: grid, lineStyle: { color: SPLIT_LINE } } });
     const yAxis: any[] = [valueAxis()];
     if (dualActive) {
@@ -671,7 +855,7 @@ export function buildOption(doc: ChartDoc): any {
         }),
       );
     }
-    return { ...base, xAxis, yAxis, series };
+    return { ...base, legend: legendBase(doc, extraLegend), xAxis, yAxis, series };
   }
 
   if (doc.kind === "hbar") {

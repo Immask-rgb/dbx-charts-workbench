@@ -72,6 +72,16 @@ export const DEFAULT_SETTINGS: Settings = {
   defaultMode: "downsample",
 };
 
+export interface ScatterFit {
+  enabled: boolean;
+  /** 1 = linear, 2 = quadratic polynomial */
+  degree: 1 | 2;
+  /** mark points whose residual exceeds threshold * robust sigma */
+  outliers: boolean;
+  /** robust z-score threshold (default 3) */
+  threshold: number;
+}
+
 export interface ChartDoc {
   schemaVersion: number;
   id: string;
@@ -87,6 +97,8 @@ export interface ChartDoc {
   xName: string;
   yName: string;
   datasets: Dataset[];
+  /** Scatter-only: least-squares fit curve + robust outlier marking. */
+  fit?: ScatterFit;
   revision?: number;
   createdAt?: number;
   updatedAt?: number;

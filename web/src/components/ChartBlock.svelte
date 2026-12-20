@@ -5,7 +5,7 @@
   import { chartDocCsv, copyPngBytes, dataUrlToBytes, saveBytes } from "../lib/export";
   import type { ChartDoc } from "../lib/types";
 
-  let { doc, selected, onSelect }: { doc: ChartDoc; selected: boolean; onSelect: () => void } = $props();
+  let { doc, selected, onSelect, onOpen }: { doc: ChartDoc; selected: boolean; onSelect: () => void; onOpen?: () => void } = $props();
 
   let echart: any = null;
   let option = $derived(buildOption(doc));
@@ -115,6 +115,7 @@
   tabindex="0"
   aria-pressed={selected}
   onclick={onSelect}
+  ondblclick={(e) => { e.stopPropagation(); onOpen?.(); }}
   onkeydown={(e) => {
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
@@ -129,6 +130,9 @@
     </div>
     <div class="chart-card-actions">
       <span class="selected-chip">已选中</span>
+      {#if onOpen && !empty}
+        <button class="icon-btn" type="button" title="打开图表（大图查看，也可双击卡片）" aria-label="打开图表" onclick={(e) => { e.stopPropagation(); onOpen?.(); }}><i class="fa-solid fa-arrow-up-right-from-square"></i></button>
+      {/if}
       {#if !empty}
         <button class="icon-btn" type="button" title="保存图片为 PNG（使用 DBX 保存对话框）" aria-label="导出为图片" disabled={busy} onclick={(e) => { e.stopPropagation(); void exportPng(); }}><i class="fa-solid fa-download"></i></button>
       {/if}
@@ -156,6 +160,9 @@
 
   {#if menu}
     <div class="chart-menu" style={`left:${menu.x}px;top:${menu.y}px`} role="menu" onclick={(e) => e.stopPropagation()}>
+      {#if onOpen}
+        <button class="chart-menu-item" type="button" role="menuitem" onclick={() => { menu = null; onOpen?.(); }}><i class="fa-solid fa-arrow-up-right-from-square"></i> 打开大图查看</button>
+      {/if}
       <button class="chart-menu-item" type="button" role="menuitem" onclick={() => void copyImage()}><i class="fa-regular fa-copy"></i> 复制图片（完整图表）</button>
       <button class="chart-menu-item" type="button" role="menuitem" onclick={() => void exportPng()}><i class="fa-solid fa-download"></i> 保存图片为 PNG…</button>
       <button class="chart-menu-item" type="button" role="menuitem" onclick={() => void exportCsv()}><i class="fa-solid fa-table"></i> 导出数据为 CSV…</button>
