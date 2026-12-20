@@ -10,7 +10,7 @@
 
 ### 简介
 
-**DBX Charts Workbench** 是一个 DBX 插件（`io.github.immask-rgb.charts`），基于 ECharts 6 构建。它把「项目 → 文件夹 → 图表文件」的可视化工作台搬进 DBX：复用 DBX 已保存的数据库连接做只读取数，实时配置并渲染图表，同时通过 MCP 工具让内置 AI / 外部 AI 客户端帮你生成图表。
+**DBX Charts Workbench** 是一个 DBX 插件（`io.github.immask-rgb.dbx-charts-workbench`），基于 ECharts 6 构建。它把「项目 → 文件夹 → 图表文件」的可视化工作台搬进 DBX：复用 DBX 已保存的数据库连接做只读取数，实时配置并渲染图表，同时通过 MCP 工具让内置 AI / 外部 AI 客户端帮你生成图表。
 
 插件**严格只读**：不申请任何写数据库权限，没有数据库驱动，也拿不到连接串或凭据；所有查询都经过 DBX 宿主的只读闸门。
 
@@ -144,7 +144,7 @@ dbx-plugin package .
 
 ### Overview
 
-**DBX Charts Workbench** is a DBX plugin (`io.github.immask-rgb.charts`) built on ECharts 6. It brings a project → folder → chart-file visualization workbench into DBX: reuse your saved DBX connections for **read-only** queries, configure and render charts live, and let DBX's built-in AI or external MCP clients create charts for you.
+**DBX Charts Workbench** is a DBX plugin (`io.github.immask-rgb.dbx-charts-workbench`) built on ECharts 6. It brings a project → folder → chart-file visualization workbench into DBX: reuse your saved DBX connections for **read-only** queries, configure and render charts live, and let DBX's built-in AI or external MCP clients create charts for you.
 
 The plugin is **strictly read-only**: it requests no database-write permissions, ships no database drivers, and never sees connection strings or credentials. Every query goes through DBX's host read-only gate.
 

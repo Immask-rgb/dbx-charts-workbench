@@ -1,7 +1,7 @@
 {
   "$schema": "https://raw.githubusercontent.com/t8y2/dbx/main/plugins/manifest.schema.json",
   "manifest_version": 1,
-  "id": "io.github.immask-rgb.charts",
+  "id": "io.github.immask-rgb.dbx-charts-workbench",
   "name": "DBX Charts",
   "version": "0.1.0",
   "publisher": "immask-rgb",
@@ -35,7 +35,7 @@
   "contributions": [
     {
       "type": "workbench",
-      "id": "io.github.immask-rgb.charts.workbench",
+      "id": "io.github.immask-rgb.dbx-charts-workbench.workbench",
       "label": "图表工作台",
       "description": "图表项目工作台：项目树、画布、配置面板与测试图表。",
       "icon": "assets/plugin.svg",
@@ -58,38 +58,38 @@
     },
     {
       "type": "result-view",
-      "id": "io.github.immask-rgb.charts.result",
+      "id": "io.github.immask-rgb.dbx-charts-workbench.result",
       "label": "图表",
       "description": "把当前查询结果渲染成图表，并可保存到图表项目。",
       "icon": "assets/plugin.svg"
     },
     {
       "type": "context-menu",
-      "id": "io.github.immask-rgb.charts.table-chart",
+      "id": "io.github.immask-rgb.dbx-charts-workbench.table-chart",
       "label": "用图表打开",
       "description": "以该表为数据源打开图表工作台。",
       "icon": "assets/plugin.svg",
       "menu": "table",
       "action": {
         "type": "open-workbench",
-        "workbench": "io.github.immask-rgb.charts.workbench"
+        "workbench": "io.github.immask-rgb.dbx-charts-workbench.workbench"
       }
     },
     {
       "type": "context-menu",
-      "id": "io.github.immask-rgb.charts.connection-chart",
+      "id": "io.github.immask-rgb.dbx-charts-workbench.connection-chart",
       "label": "打开图表工作台",
       "description": "打开图表工作台。",
       "icon": "assets/plugin.svg",
       "menu": "connection",
       "action": {
         "type": "open-workbench",
-        "workbench": "io.github.immask-rgb.charts.workbench"
+        "workbench": "io.github.immask-rgb.dbx-charts-workbench.workbench"
       }
     },
     {
       "type": "connection-provider",
-      "id": "io.github.immask-rgb.charts.workspace",
+      "id": "io.github.immask-rgb.dbx-charts-workbench.workspace",
       "label": "图表工作区",
       "description": "图表工作区锚点连接：仅用于把图表 MCP 工具附加到 AI 会话，不需要网络或凭据。",
       "icon": "assets/plugin.svg",
@@ -104,7 +104,7 @@
           "required": true
         }
       ],
-      "workbench": "io.github.immask-rgb.charts.workbench",
+      "workbench": "io.github.immask-rgb.dbx-charts-workbench.workbench",
       "capabilities": [
         "test",
         "connect",
@@ -113,7 +113,7 @@
     },
     {
       "type": "mcp",
-      "id": "io.github.immask-rgb.charts.mcp",
+      "id": "io.github.immask-rgb.dbx-charts-workbench.mcp",
       "description": "图表工作区的 MCP 工具：AI 可读取图表规范、列出/读取项目、写入或更新图表文件。",
       "ai_tools": true,
       "external_tools": true,
@@ -149,35 +149,35 @@
     },
     {
       "type": "command",
-      "id": "io.github.immask-rgb.charts.open-workbench",
+      "id": "io.github.immask-rgb.dbx-charts-workbench.open-workbench",
       "label": "打开图表工作台",
       "description": "在 DBX 顶部工具栏 / 命令面板中打开 DBX Charts 图表工作台。",
       "icon": "assets/plugin.svg",
       "action": {
         "type": "open-workbench",
-        "workbench": "io.github.immask-rgb.charts.workbench"
+        "workbench": "io.github.immask-rgb.dbx-charts-workbench.workbench"
       }
     },
     {
       "type": "menus",
-      "id": "io.github.immask-rgb.charts.menus",
+      "id": "io.github.immask-rgb.dbx-charts-workbench.menus",
       "items": [
         {
           "location": "appToolbar",
-          "command": "io.github.immask-rgb.charts.open-workbench",
+          "command": "io.github.immask-rgb.dbx-charts-workbench.open-workbench",
           "group": "navigation",
           "order": 20,
           "default_visible": true
         },
         {
           "location": "commandPalette",
-          "command": "io.github.immask-rgb.charts.open-workbench",
+          "command": "io.github.immask-rgb.dbx-charts-workbench.open-workbench",
           "group": "primary",
           "order": 20
         },
         {
           "location": "appSidebar",
-          "command": "io.github.immask-rgb.charts.open-workbench",
+          "command": "io.github.immask-rgb.dbx-charts-workbench.open-workbench",
           "group": "primary",
           "order": 20,
           "default_visible": true
@@ -190,23 +190,23 @@
       "name": "DBX Charts",
       "description": "基于 ECharts 的数据可视化工作台：项目树、多图表、实时配置、多数据源并列、测试图表与 AI 生成。",
       "contributions": {
-        "io.github.immask-rgb.charts.workbench": {
+        "io.github.immask-rgb.dbx-charts-workbench.workbench": {
           "label": "图表工作台",
           "description": "图表项目工作台：项目树、画布、配置面板与测试图表。"
         },
-        "io.github.immask-rgb.charts.result": {
+        "io.github.immask-rgb.dbx-charts-workbench.result": {
           "label": "图表",
           "description": "把当前查询结果渲染成图表，并可保存到图表项目。"
         },
-        "io.github.immask-rgb.charts.table-chart": {
+        "io.github.immask-rgb.dbx-charts-workbench.table-chart": {
           "label": "用图表打开",
           "description": "以该表为数据源打开图表工作台。"
         },
-        "io.github.immask-rgb.charts.connection-chart": {
+        "io.github.immask-rgb.dbx-charts-workbench.connection-chart": {
           "label": "打开图表工作台",
           "description": "打开图表工作台。"
         },
-        "io.github.immask-rgb.charts.workspace": {
+        "io.github.immask-rgb.dbx-charts-workbench.workspace": {
           "label": "图表工作区",
           "description": "图表工作区锚点连接：仅用于把图表 MCP 工具附加到 AI 会话，不需要网络或凭据。",
           "fields": {
@@ -216,10 +216,10 @@
             }
           }
         },
-        "io.github.immask-rgb.charts.mcp": {
+        "io.github.immask-rgb.dbx-charts-workbench.mcp": {
           "description": "图表工作区的 MCP 工具：AI 可读取图表规范、列出/读取项目、写入或更新图表文件。"
         },
-        "io.github.immask-rgb.charts.open-workbench": {
+        "io.github.immask-rgb.dbx-charts-workbench.open-workbench": {
           "label": "打开图表工作台",
           "description": "在 DBX 顶部工具栏 / 命令面板中打开 DBX Charts 图表工作台。"
         }
@@ -229,23 +229,23 @@
       "name": "DBX Charts",
       "description": "ECharts visualization workbench with project tree, multi-chart canvas, live configuration, multi-datasource datasets, test chart and AI generation.",
       "contributions": {
-        "io.github.immask-rgb.charts.workbench": {
+        "io.github.immask-rgb.dbx-charts-workbench.workbench": {
           "label": "Charts Workbench",
           "description": "Chart project workbench: project tree, canvas, configuration panel and test chart."
         },
-        "io.github.immask-rgb.charts.result": {
+        "io.github.immask-rgb.dbx-charts-workbench.result": {
           "label": "Chart",
           "description": "Render the current query result as a chart and save it to a chart project."
         },
-        "io.github.immask-rgb.charts.table-chart": {
+        "io.github.immask-rgb.dbx-charts-workbench.table-chart": {
           "label": "Open with Chart",
           "description": "Open the charts workbench with this table as the data source."
         },
-        "io.github.immask-rgb.charts.connection-chart": {
+        "io.github.immask-rgb.dbx-charts-workbench.connection-chart": {
           "label": "Open Charts Workbench",
           "description": "Open the charts workbench."
         },
-        "io.github.immask-rgb.charts.workspace": {
+        "io.github.immask-rgb.dbx-charts-workbench.workspace": {
           "label": "Charts Workspace",
           "description": "Anchor connection used only to attach the charts MCP tools to an AI conversation. No network or credentials needed.",
           "fields": {
@@ -255,10 +255,10 @@
             }
           }
         },
-        "io.github.immask-rgb.charts.mcp": {
+        "io.github.immask-rgb.dbx-charts-workbench.mcp": {
           "description": "Charts workspace MCP tools: read chart guides, list/read projects and write or update chart files."
         },
-        "io.github.immask-rgb.charts.open-workbench": {
+        "io.github.immask-rgb.dbx-charts-workbench.open-workbench": {
           "label": "Open Charts Workbench",
           "description": "Open the DBX Charts workbench from the DBX toolbar / command palette."
         }

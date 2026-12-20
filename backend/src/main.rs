@@ -14,7 +14,7 @@ use dbx_plugin_sdk::{PluginEmitter, PluginError, PluginHandler, PluginMetadata, 
 use serde_json::{json, Value};
 use store::Store;
 
-const PLUGIN_ID: &str = "io.github.immask-rgb.charts";
+const PLUGIN_ID: &str = "io.github.immask-rgb.dbx-charts-workbench";
 const PLUGIN_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 struct ChartsPlugin {

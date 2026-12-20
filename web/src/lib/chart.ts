@@ -4,8 +4,8 @@
 
 import type { CheckItem, ChartDoc, ChartKind, Dataset, QueryResult } from "./types";
 
-export const DEFAULT_WORKBENCH_ID = "io.github.immask-rgb.charts.workbench";
-export const RESULT_VIEW_ID = "io.github.immask-rgb.charts.result";
+export const DEFAULT_WORKBENCH_ID = "io.github.immask-rgb.dbx-charts-workbench.workbench";
+export const RESULT_VIEW_ID = "io.github.immask-rgb.dbx-charts-workbench.result";
 export const WORKSPACE_DB_TYPE = "dbx-charts-workspace";
 
 export interface ChartTypeInfo {
