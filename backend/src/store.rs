@@ -24,7 +24,7 @@ pub const MAX_FOLDER_DEPTH: usize = 3;
 pub const MAX_NAME_CHARS: usize = 80;
 pub const MAX_CHART_BYTES: usize = 6 * 1024 * 1024;
 pub const DEFAULT_KIND: &str = "line";
-pub const CHART_KINDS: &[&str] = &["line", "scatter", "bar", "hbar", "area", "pie"];
+pub const CHART_KINDS: &[&str] = &["line", "scatter", "bar", "hbar", "area", "pie", "combo", "bubble", "boxplot", "histogram", "radar"];
 
 static ID_COUNTER: AtomicU64 = AtomicU64::new(0);
 

@@ -1,6 +1,9 @@
 // Shared domain types between the Workbench UI, Result view and the Rust sidecar.
 
-export type ChartKind = "line" | "scatter" | "bar" | "hbar" | "area" | "pie";
+export type ChartKind = "line" | "scatter" | "bar" | "hbar" | "area" | "pie" | "combo" | "bubble" | "boxplot" | "histogram" | "radar";
+
+/** Series kind for combo charts and the y-axis it maps to. */
+export type ComboSeriesKind = "line" | "bar" | "area" | "scatter";
 
 export interface Dataset {
   id: string;
@@ -40,6 +43,14 @@ export interface Dataset {
   sortKey?: string;
   /** Page size used for paged fetch. */
   pageSize?: number;
+  /** Combo chart: series type of this dataset (default: first dataset bar, others line). */
+  seriesKind?: ComboSeriesKind;
+  /** Combo chart: which Y axis this dataset maps to. */
+  yAxis?: "left" | "right";
+  /** Bubble chart: column mapped to bubble size. */
+  sizeField?: string;
+  /** Bubble chart: numeric values of `sizeField`, aligned with xValues/values. */
+  sizeValues?: (number | null)[];
 }
 
 export interface Settings {
@@ -105,6 +116,46 @@ export interface ChartDoc {
   datasets: Dataset[];
   /** Scatter-only: least-squares fit curve + robust outlier marking. */
   fit?: ScatterFit;
+  // ---- common chart options (all optional; defaults keep old documents unchanged) ----
+  /** bar / hbar / area: stack mode */
+  stack?: "none" | "stack" | "percent";
+  /** line / area: straight, smooth or step line */
+  lineMode?: "straight" | "smooth" | "step";
+  /** line / area: step position when lineMode = step */
+  stepPos?: "start" | "middle" | "end";
+  /** line / area: force show data point symbols (undefined = auto) */
+  showSymbol?: boolean;
+  /** line / area: line width in px */
+  lineWidth?: number;
+  /** line / area / combo-line: symbol size in px */
+  symbolSize?: number;
+  /** bar / hbar: fixed bar width in px (null/undefined = auto) */
+  barWidth?: number | null;
+  /** bar / hbar: corner radius in px */
+  barRadius?: number;
+  /** show value labels on series (default off except pie) */
+  dataLabels?: boolean;
+  /** legend position (default top) */
+  legendPos?: "top" | "bottom";
+  /** show dataZoom inside+slider for cartesian charts */
+  zoom?: boolean;
+  // ---- bubble ----
+  bubbleSizeMin?: number;
+  bubbleSizeMax?: number;
+  bubbleOpacity?: number;
+  // ---- boxplot ----
+  boxWhisker?: "iqr" | "minmax";
+  boxOutliers?: boolean;
+  boxMean?: boolean;
+  boxWidth?: number | null;
+  // ---- histogram ----
+  histBins?: number | null;
+  histMode?: "count" | "percent";
+  histRefLines?: boolean;
+  // ---- radar ----
+  radarShape?: "polygon" | "circle";
+  radarMax?: number | null;
+  radarArea?: number;
   revision?: number;
   createdAt?: number;
   updatedAt?: number;

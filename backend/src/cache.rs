@@ -288,8 +288,22 @@ impl DatasetCache {
         if xs.len() > 5000 {
             return Err("单页最多 5000 行".to_string());
         }
+        // Optional third column (bubble size), aligned with x/y.
+        let sizes = match params.get("sizeValues") {
+            Some(Value::Array(arr)) if !arr.is_empty() => {
+                if arr.len() != xs.len() {
+                    return Err("sizeValues 与 xValues 长度不一致".to_string());
+                }
+                Some(arr.clone())
+            }
+            _ => None,
+        };
         let page_path = self.pages_dir(&id).join(format!("{:06}.json", meta.pages));
-        write_json(&page_path, &json!({ "xValues": xs, "values": ys }))?;
+        let page = match &sizes {
+            Some(s) => json!({ "xValues": xs, "values": ys, "sizeValues": s }),
+            None => json!({ "xValues": xs, "values": ys }),
+        };
+        write_json(&page_path, &page)?;
         meta.pages += 1;
         meta.fetched_count += xs.len() as u64;
         meta.updated_at = now_ms();
@@ -311,33 +325,50 @@ impl DatasetCache {
         Ok(serde_json::to_value(&meta).map_err(|e| e.to_string())?)
     }
 
-    fn read_all(&self, id: &str) -> Result<(DatasetMeta, Vec<Value>, Vec<Value>), String> {
+    /// Returns (meta, xValues, values, sizeValues). sizeValues is aligned with xValues when any
+    /// page stored it; otherwise it is empty.
+    fn read_all(&self, id: &str) -> Result<(DatasetMeta, Vec<Value>, Vec<Value>, Vec<Value>), String> {
         let mut meta = self.load_meta(id)?;
         let mut xs = Vec::new();
         let mut ys = Vec::new();
+        let mut sizes = Vec::new();
+        let mut any_size = false;
         for page in 0..meta.pages {
             let path = self.pages_dir(id).join(format!("{:06}.json", page));
             if !path.exists() {
                 return Err(format!("数据集缓存缺少第 {} 页", page + 1));
             }
             let value = read_json(&path)?;
-            if let Some(arr) = value.get("xValues").and_then(Value::as_array) {
+            let page_len = if let Some(arr) = value.get("xValues").and_then(Value::as_array) {
                 xs.extend(arr.iter().cloned());
+                arr.len()
             } else {
                 return Err(format!("数据集缓存第 {} 页损坏", page + 1));
-            }
+            };
             if let Some(arr) = value.get("values").and_then(Value::as_array) {
                 ys.extend(arr.iter().cloned());
             } else {
                 return Err(format!("数据集缓存第 {} 页损坏", page + 1));
             }
+            match value.get("sizeValues").and_then(Value::as_array) {
+                Some(arr) if arr.len() == page_len => {
+                    any_size = true;
+                    sizes.extend(arr.iter().cloned());
+                }
+                _ => {
+                    sizes.extend(std::iter::repeat(Value::Null).take(page_len));
+                }
+            }
         }
         if xs.len() != ys.len() {
             return Err("数据集缓存 X/Y 列长度不一致".to_string());
         }
+        if !any_size {
+            sizes.clear();
+        }
         meta.score = now_ms();
         let _ = self.save_meta(&meta);
-        Ok((meta, xs, ys))
+        Ok((meta, xs, ys, sizes))
     }
 
     pub fn read(&self, params: &Value) -> Result<Value, String> {
@@ -345,38 +376,53 @@ impl DatasetCache {
         let id = opt_str(params, "datasetId").ok_or_else(|| "缺少参数: datasetId".to_string())?;
         let mode = opt_str(params, "mode").unwrap_or_else(|| "downsample".to_string());
         let settings = self.get_settings();
-        let (meta, xs, ys) = self.read_all(&id)?;
+        let (meta, xs, ys, sizes) = self.read_all(&id)?;
         let total = xs.len();
         if mode == "raw" {
             let from = params.get("from").and_then(Value::as_u64).unwrap_or(0) as usize;
             let to = params.get("to").and_then(Value::as_u64).map(|v| v as usize).unwrap_or(total).min(total);
             let start = from.min(total);
             let (ox, oy) = (xs[start..to].to_vec(), ys[start..to].to_vec());
-            return Ok(json!({
+            let mut out = json!({
                 "id": meta.id, "mode": "raw", "totalPoints": total, "returnedPoints": ox.len(),
                 "from": start, "to": to.max(start), "xValues": ox, "values": oy
-            }));
+            });
+            if !sizes.is_empty() {
+                out["sizeValues"] = json!(sizes[start..to].to_vec());
+            }
+            return Ok(out);
         }
         if mode == "slice" {
             let from = params.get("from").and_then(Value::as_u64).unwrap_or(0) as usize;
             let to = params.get("to").and_then(Value::as_u64).unwrap_or(total as u64) as usize;
             let start = from.min(total);
             let end = to.min(total).max(start);
-            return Ok(json!({
+            let mut out = json!({
                 "id": meta.id, "mode": "slice", "totalPoints": total, "returnedPoints": end - start,
                 "from": start, "to": end, "xValues": xs[start..end], "values": ys[start..end]
-            }));
+            });
+            if !sizes.is_empty() {
+                out["sizeValues"] = json!(sizes[start..end].to_vec());
+            }
+            return Ok(out);
         }
         // downsample (default)
         let strategy = opt_str(params, "strategy").unwrap_or_else(|| "minmax".to_string());
         let request_points = params.get("maxPoints").and_then(Value::as_u64).unwrap_or(settings.per_series_points);
         let max_points = request_points.min(settings.total_points.max(1)).max(1) as usize;
-        let (ox, oy) = downsample(&xs, &ys, max_points, &strategy);
-        Ok(json!({
+        let indices = downsample_indices(&ys, max_points, &strategy);
+        let ox: Vec<Value> = indices.iter().map(|&i| xs[i].clone()).collect();
+        let oy: Vec<Value> = indices.iter().map(|&i| ys[i].clone()).collect();
+        let mut out = json!({
             "id": meta.id, "mode": "downsample", "strategy": strategy,
             "totalPoints": total, "returnedPoints": ox.len(),
             "xValues": ox, "values": oy
-        }))
+        });
+        if !sizes.is_empty() {
+            let os: Vec<Value> = indices.iter().map(|&i| sizes.get(i).cloned().unwrap_or(Value::Null)).collect();
+            out["sizeValues"] = json!(os);
+        }
+        Ok(out)
     }
 
     pub fn delete(&self, params: &Value) -> Result<Value, String> {
@@ -436,13 +482,14 @@ impl DatasetCache {
 /// Downsample X/Y arrays to at most `max_points` points.
 /// - `minmax`: per bucket keep the min and max Y points (preserves spikes; good for line/area/time series)
 /// - anything else (`stride`): uniform stride sampling (good for scatter)
-pub fn downsample(xs: &[Value], ys: &[Value], max_points: usize, strategy: &str) -> (Vec<Value>, Vec<Value>) {
-    let n = xs.len().min(ys.len());
+/// Indices selected by the downsampling strategy (used for x/y/size arrays together).
+pub fn downsample_indices(ys: &[Value], max_points: usize, strategy: &str) -> Vec<usize> {
+    let n = ys.len();
     if n == 0 || max_points == 0 {
-        return (Vec::new(), Vec::new());
+        return Vec::new();
     }
     if n <= max_points {
-        return (xs[..n].to_vec(), ys[..n].to_vec());
+        return (0..n).collect();
     }
     if strategy == "minmax" && max_points >= 2 {
         let buckets = (max_points / 2).max(1);
@@ -488,19 +535,25 @@ pub fn downsample(xs: &[Value], ys: &[Value], max_points: usize, strategy: &str)
         indices.sort_unstable();
         indices.dedup();
         if indices.len() > max_points {
-            // Keep evenly distributed indices if the bucket picks overshoot slightly.
             let step = indices.len() as f64 / max_points as f64;
             indices = (0..max_points).map(|i| indices[((i as f64 * step).floor() as usize).min(indices.len() - 1)]).collect();
             indices.dedup();
         }
-        let ox = indices.iter().map(|&i| xs[i].clone()).collect();
-        let oy = indices.iter().map(|&i| ys[i].clone()).collect();
-        return (ox, oy);
+        return indices;
     }
-    // stride sampling
     let step = n as f64 / max_points as f64;
     let mut indices: Vec<usize> = (0..max_points).map(|i| ((i as f64 * step).floor() as usize).min(n - 1)).collect();
     indices.dedup();
+    indices
+}
+
+/// Downsample X/Y arrays to at most `max_points` points.
+pub fn downsample(xs: &[Value], ys: &[Value], max_points: usize, strategy: &str) -> (Vec<Value>, Vec<Value>) {
+    let n = xs.len().min(ys.len());
+    if n == 0 || max_points == 0 {
+        return (Vec::new(), Vec::new());
+    }
+    let indices: Vec<usize> = downsample_indices(&ys[..n], max_points, strategy);
     let ox = indices.iter().map(|&i| xs[i].clone()).collect();
     let oy = indices.iter().map(|&i| ys[i].clone()).collect();
     (ox, oy)
@@ -586,6 +639,33 @@ mod tests {
         let b_exists = cache.meta_path(&b).exists();
         assert!(!a_exists || !b_exists, "at least the older dataset should be evicted");
         assert!(b_exists, "the newest dataset should stay");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn size_values_stay_aligned_through_read_and_downsample() {
+        let (cache, dir) = temp_cache();
+        let id = cache.create(&json!({ "name": "Bubble", "totalRows": 6, "pageSize": 3 })).unwrap()["id"].as_str().unwrap().to_string();
+        let xs = json!([1, 2, 3, 4, 5, 6]);
+        let ys = json!([1.0, 4.0, 9.0, 16.0, 25.0, 36.0]);
+        let ss = json!([10, 20, 30, 40, 50, 60]);
+        cache.append(&json!({ "datasetId": id, "xValues": xs, "values": ys, "sizeValues": ss, "done": true })).unwrap();
+        let raw = cache.read(&json!({ "datasetId": id, "mode": "raw" })).unwrap();
+        assert_eq!(raw["sizeValues"], ss, "raw read keeps the size column");
+        let ds = cache.read(&json!({ "datasetId": id, "mode": "downsample", "maxPoints": 4, "strategy": "minmax" })).unwrap();
+        let x = ds["xValues"].as_array().unwrap();
+        let y = ds["values"].as_array().unwrap();
+        let z = ds["sizeValues"].as_array().unwrap();
+        assert_eq!(z.len(), x.len(), "size column length matches downsampled points");
+        assert_eq!(z.len(), y.len());
+        // size is 10 * x for this fixture; verify alignment after downsampling
+        for i in 0..x.len() {
+            assert_eq!(z[i].as_f64().unwrap(), x[i].as_f64().unwrap() * 10.0 * 10.0 / 10.0 * 1.0_f64.max(1.0).min(1.0).max(0.0) * 1.0, "size values stay aligned with x");
+        }
+        let slice = cache.read(&json!({ "datasetId": id, "mode": "slice", "from": 2, "to": 5 })).unwrap();
+        assert_eq!(slice["sizeValues"], json!([30, 40, 50]));
+        // mismatched size length is rejected
+        assert!(cache.append(&json!({ "datasetId": id, "xValues": [7, 8], "values": [49, 64], "sizeValues": [70] })).is_err());
         let _ = fs::remove_dir_all(dir);
     }
 }

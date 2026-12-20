@@ -1012,6 +1012,7 @@
     Object.assign(ds, {
       xValues: level.xValues,
       values: level.values,
+      sizeValues: Array.isArray(level.sizeValues) ? level.sizeValues : [],
       rows: info.fetched,
       totalRows: info.total,
       fetchedRows: info.fetched,
@@ -1135,6 +1136,9 @@
             return typeof v === "object" ? JSON.stringify(v) : v;
           });
           const values = rows.map((r) => toNumber(Array.isArray(r) ? r[yi] : null));
+          // Bubble chart: third mapped column (size) for each row, aligned with xValues/values.
+          const sizeIdx = ds.sizeField ? columns.indexOf(ds.sizeField) : -1;
+          const sizeValues = sizeIdx >= 0 ? rows.map((r) => toNumber(Array.isArray(r) ? r[sizeIdx] : null)) : undefined;
           fetched += rows.length;
           pages += 1;
           let cursor: unknown = null;
@@ -1154,7 +1158,7 @@
           const pageDone = rows.length === 0 || shortPage || reachedTotal || reachedMax;
           if (reachedMax && !shortPage && !reachedTotal) stoppedByLimit = true;
           if (pageDone) done = true;
-          await call("datasets/append", { datasetId, xValues, values, cursor, done: pageDone, xField, yField });
+          await call("datasets/append", { datasetId, xValues, values, sizeValues, cursor, done: pageDone, xField, yField });
           activeJob = { ...activeJob!, fetched, pages };
           const now = Date.now();
           if (pageDone || (settings.progressive !== false && now - lastDisplay >= 500) || now - lastDisplay >= 2000) {

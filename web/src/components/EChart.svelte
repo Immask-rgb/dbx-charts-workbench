@@ -1,11 +1,11 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import * as echarts from "echarts/core";
-  import { LineChart, BarChart, ScatterChart, PieChart } from "echarts/charts";
-  import { GridComponent, TooltipComponent, LegendComponent } from "echarts/components";
+  import { LineChart, BarChart, ScatterChart, PieChart, BoxplotChart, RadarChart } from "echarts/charts";
+  import { GridComponent, TooltipComponent, LegendComponent, RadarComponent, DataZoomComponent, MarkLineComponent } from "echarts/components";
   import { CanvasRenderer } from "echarts/renderers";
 
-  echarts.use([LineChart, BarChart, ScatterChart, PieChart, GridComponent, TooltipComponent, LegendComponent, CanvasRenderer]);
+  echarts.use([LineChart, BarChart, ScatterChart, PieChart, BoxplotChart, RadarChart, GridComponent, TooltipComponent, LegendComponent, RadarComponent, DataZoomComponent, MarkLineComponent, CanvasRenderer]);
 
   let { option, height = 260 }: { option: any; height?: number } = $props();
 

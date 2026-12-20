@@ -42,6 +42,7 @@
   let isHbar = $derived(chart.kind === "hbar");
   let selectedKindLabel = $derived(kindLabel(chart.kind));
   let fitInfo = $derived(chart.kind === "scatter" ? scatterFitInfo(chart) : { points: 0, fit: null, error: undefined as string | undefined });
+  let isCartesianKind = $derived(["line", "area", "bar", "hbar", "scatter", "bubble", "combo", "boxplot", "histogram"].includes(chart.kind));
   let fitModeValue = $derived((chart.fit?.mode ?? (chart.fit?.degree === 2 ? "quadratic" : "linear")) as "linear" | "quadratic" | "custom");
   let fitFormula = $derived(fitModeValue === "custom" ? parseFitFormula(chart.fit?.formula || "") : { params: [] as string[], error: undefined as string | undefined });
   let fitParamNames = $derived(fitFormula.params || []);
@@ -118,6 +119,22 @@
           <label class="check"><input type="checkbox" checked={chart.legend} onchange={(e) => { chart.legend = e.currentTarget.checked; onChanged(); }} /> 显示图例</label>
           <label class="check"><input type="checkbox" checked={chart.anim} onchange={(e) => { chart.anim = e.currentTarget.checked; onChanged(); }} /> 动画</label>
         </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="cfg-legend-pos">图例位置</label>
+            <select id="cfg-legend-pos" class="select" value={chart.legendPos === "bottom" ? "bottom" : "top"} onchange={(e) => { chart.legendPos = e.currentTarget.value === "bottom" ? "bottom" : "top"; onChanged(); }}>
+              <option value="top">顶部</option>
+              <option value="bottom">底部</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>数据标签</label>
+            <label class="check" style="margin-top:6px">
+              <input type="checkbox" checked={chart.kind === "pie" ? chart.dataLabels !== false : chart.dataLabels === true} onchange={(e) => { chart.dataLabels = e.currentTarget.checked; onChanged(); }} />
+              显示数值标签
+            </label>
+          </div>
+        </div>
         <div class="field">
           <label>配色主题</label>
           <div class="palette-row" role="group" aria-label="配色主题">
@@ -177,6 +194,145 @@
             启用右侧 Y 轴（第 2 个系列映射到右轴）
           </label>
           {#if isHbar}<p class="hint">条形图暂不使用右侧 Y 轴。</p>{/if}
+          {#if isCartesianKind}
+            <label class="check">
+              <input type="checkbox" checked={chart.zoom === true} onchange={(e) => { chart.zoom = e.currentTarget.checked; onChanged(); }} />
+              显示缩放工具条（滚轮 / 拖动缩放）
+            </label>
+          {/if}
+          {#if chart.kind === "bar" || chart.kind === "hbar"}
+            <div class="type-box">
+              <div class="type-title">柱形样式</div>
+              <div class="field-row">
+                <div class="field">
+                  <label for="cfg-stack">堆叠</label>
+                  <select id="cfg-stack" class="select" value={chart.stack === "stack" || chart.stack === "percent" ? chart.stack : "none"} onchange={(e) => { chart.stack = e.currentTarget.value as "none" | "stack" | "percent"; onChanged(); }}>
+                    <option value="none">不堆叠</option>
+                    <option value="stack">堆叠</option>
+                    <option value="percent">百分比堆叠（100%）</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="cfg-bar-width">柱宽 px（留空自动）</label>
+                  <input id="cfg-bar-width" class="input" type="number" min="4" max="200" step="2" value={chart.barWidth ?? ""} placeholder="自动" onchange={(e) => { const v = Number(e.currentTarget.value); chart.barWidth = Number.isFinite(v) && v >= 4 ? Math.min(200, v) : null; onChanged(); }} />
+                </div>
+                <div class="field" style="max-width:72px">
+                  <label for="cfg-bar-radius">圆角</label>
+                  <input id="cfg-bar-radius" class="input" type="number" min="0" max="20" step="1" value={chart.barRadius ?? 4} onchange={(e) => { const v = Number(e.currentTarget.value); chart.barRadius = Number.isFinite(v) ? Math.min(20, Math.max(0, v)) : 4; onChanged(); }} />
+                </div>
+              </div>
+            </div>
+          {/if}
+          {#if chart.kind === "line" || chart.kind === "area"}
+            <div class="type-box">
+              <div class="type-title">线条与数据点</div>
+              <div class="field-row">
+                <div class="field">
+                  <label for="cfg-line-mode">线型</label>
+                  <select id="cfg-line-mode" class="select" value={chart.lineMode === "smooth" || chart.lineMode === "step" ? chart.lineMode : "straight"} onchange={(e) => { chart.lineMode = e.currentTarget.value as "straight" | "smooth" | "step"; onChanged(); }}>
+                    <option value="straight">直线</option>
+                    <option value="smooth">平滑曲线</option>
+                    <option value="step">阶梯线</option>
+                  </select>
+                </div>
+                {#if chart.lineMode === "step"}
+                  <div class="field">
+                    <label for="cfg-step-pos">阶梯位置</label>
+                    <select id="cfg-step-pos" class="select" value={chart.stepPos ?? "middle"} onchange={(e) => { chart.stepPos = e.currentTarget.value as "start" | "middle" | "end"; onChanged(); }}>
+                      <option value="start">起点</option>
+                      <option value="middle">中点</option>
+                      <option value="end">终点</option>
+                    </select>
+                  </div>
+                {/if}
+                {#if chart.kind === "area"}
+                  <div class="field">
+                    <label for="cfg-area-stack">堆叠</label>
+                    <select id="cfg-area-stack" class="select" value={chart.stack === "stack" || chart.stack === "percent" ? chart.stack : "none"} onchange={(e) => { chart.stack = e.currentTarget.value as "none" | "stack" | "percent"; onChanged(); }}>
+                      <option value="none">不堆叠</option>
+                      <option value="stack">堆叠</option>
+                      <option value="percent">百分比堆叠</option>
+                    </select>
+                  </div>
+                {/if}
+              </div>
+              <div class="field-row">
+                <div class="field">
+                  <label for="cfg-line-width">线宽（px）</label>
+                  <input id="cfg-line-width" class="input" type="number" min="1" max="10" step="0.2" value={chart.lineWidth ?? 2.2} onchange={(e) => { const v = Number(e.currentTarget.value); chart.lineWidth = Number.isFinite(v) ? Math.min(10, Math.max(1, v)) : 2.2; onChanged(); }} />
+                </div>
+                <div class="field">
+                  <label for="cfg-symbol-size">点大小（px）</label>
+                  <input id="cfg-symbol-size" class="input" type="number" min="2" max="20" step="1" value={chart.symbolSize ?? 6} onchange={(e) => { const v = Number(e.currentTarget.value); chart.symbolSize = Number.isFinite(v) ? Math.min(20, Math.max(2, v)) : 6; onChanged(); }} />
+                </div>
+                <div class="field">
+                  <label>数据点</label>
+                  <label class="check" style="margin-top:6px"><input type="checkbox" checked={chart.showSymbol === true} onchange={(e) => { chart.showSymbol = e.currentTarget.checked; onChanged(); }} /> 显示</label>
+                </div>
+              </div>
+            </div>
+          {/if}
+          {#if chart.kind === "combo"}
+            <div class="type-box">
+              <div class="type-title">组合图</div>
+              <p class="hint" style="margin:0">在下方「数据源」卡片中为每个数据源选择「系列类型」（柱状 / 折线 / 面积 / 散点）与「Y 轴」（左轴 / 右轴）。</p>
+            </div>
+          {/if}
+          {#if chart.kind === "bubble"}
+            <div class="type-box">
+              <div class="type-title">气泡样式</div>
+              <div class="field-row">
+                <div class="field"><label for="cfg-bubble-min">最小点大小</label><input id="cfg-bubble-min" class="input" type="number" min="2" max="60" value={chart.bubbleSizeMin ?? 6} onchange={(e) => { const v = Number(e.currentTarget.value); chart.bubbleSizeMin = Number.isFinite(v) ? Math.min(60, Math.max(2, v)) : 6; onChanged(); }} /></div>
+                <div class="field"><label for="cfg-bubble-max">最大点大小</label><input id="cfg-bubble-max" class="input" type="number" min="4" max="80" value={chart.bubbleSizeMax ?? 26} onchange={(e) => { const v = Number(e.currentTarget.value); chart.bubbleSizeMax = Number.isFinite(v) ? Math.min(80, Math.max(4, v)) : 26; onChanged(); }} /></div>
+                <div class="field"><label for="cfg-bubble-opacity">不透明度</label><input id="cfg-bubble-opacity" class="input" type="number" min="0.1" max="1" step="0.05" value={chart.bubbleOpacity ?? 0.65} onchange={(e) => { const v = Number(e.currentTarget.value); chart.bubbleOpacity = Number.isFinite(v) ? Math.min(1, Math.max(0.1, v)) : 0.65; onChanged(); }} /></div>
+              </div>
+              <p class="hint" style="margin:2px 0 0">在下方数据源卡片选择「大小字段」（第三列数值）映射气泡大小；大小按平方根映射到最小 / 最大点。</p>
+            </div>
+          {/if}
+          {#if chart.kind === "boxplot"}
+            <div class="type-box">
+              <div class="type-title">箱线图</div>
+              <div class="field-row">
+                <div class="field">
+                  <label for="cfg-box-whisker">须线口径</label>
+                  <select id="cfg-box-whisker" class="select" value={chart.boxWhisker === "minmax" ? "minmax" : "iqr"} onchange={(e) => { chart.boxWhisker = e.currentTarget.value as "iqr" | "minmax"; onChanged(); }}>
+                    <option value="iqr">1.5 × IQR（标注离群）</option>
+                    <option value="minmax">最小 ~ 最大</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label>显示</label>
+                  <div style="display:flex;gap:10px;margin-top:6px">
+                    <label class="check"><input type="checkbox" checked={chart.boxOutliers !== false} onchange={(e) => { chart.boxOutliers = e.currentTarget.checked; onChanged(); }} /> 离群点</label>
+                    <label class="check"><input type="checkbox" checked={chart.boxMean === true} onchange={(e) => { chart.boxMean = e.currentTarget.checked; onChanged(); }} /> 均值点</label>
+                  </div>
+                </div>
+              </div>
+              <p class="hint" style="margin:2px 0 0">按 X 类别分组统计 Y 的最小值 / Q1 / 中位数 / Q3 / 最大值；多个数据源并列显示。</p>
+            </div>
+          {/if}
+          {#if chart.kind === "histogram"}
+            <div class="type-box">
+              <div class="type-title">直方图</div>
+              <div class="field-row">
+                <div class="field"><label for="cfg-hist-bins">分箱数（留空自动）</label><input id="cfg-hist-bins" class="input" type="number" min="2" max="100" step="1" value={chart.histBins ?? ""} placeholder="自动（Sturges）" onchange={(e) => { const v = Number(e.currentTarget.value); chart.histBins = Number.isFinite(v) && v >= 2 ? Math.min(100, Math.round(v)) : null; onChanged(); }} /></div>
+                <div class="field"><label for="cfg-hist-mode">显示</label><select id="cfg-hist-mode" class="select" value={chart.histMode === "percent" ? "percent" : "count"} onchange={(e) => { chart.histMode = e.currentTarget.value as "count" | "percent"; onChanged(); }}><option value="count">频数</option><option value="percent">频率 %</option></select></div>
+              </div>
+              <label class="check"><input type="checkbox" checked={chart.histRefLines === true} onchange={(e) => { chart.histRefLines = e.currentTarget.checked; onChanged(); }} /> 显示均值 / 中位数参考线</label>
+              <p class="hint" style="margin:2px 0 0">对第一个数据集的 Y 列做等宽分箱（自动分箱用 Sturges 规则）。</p>
+            </div>
+          {/if}
+          {#if chart.kind === "radar"}
+            <div class="type-box">
+              <div class="type-title">雷达图</div>
+              <div class="field-row">
+                <div class="field"><label for="cfg-radar-shape">形状</label><select id="cfg-radar-shape" class="select" value={chart.radarShape === "circle" ? "circle" : "polygon"} onchange={(e) => { chart.radarShape = e.currentTarget.value as "polygon" | "circle"; onChanged(); }}><option value="polygon">多边形</option><option value="circle">圆形</option></select></div>
+                <div class="field"><label for="cfg-radar-max">最大值（留空自动）</label><input id="cfg-radar-max" class="input" type="number" min="0" step="any" value={chart.radarMax ?? ""} placeholder="自动" onchange={(e) => { const v = Number(e.currentTarget.value); chart.radarMax = Number.isFinite(v) && v > 0 ? v : null; onChanged(); }} /></div>
+                <div class="field"><label for="cfg-radar-area">填充透明度</label><input id="cfg-radar-area" class="input" type="number" min="0" max="0.8" step="0.05" value={chart.radarArea ?? 0.18} onchange={(e) => { const v = Number(e.currentTarget.value); chart.radarArea = Number.isFinite(v) ? Math.min(0.8, Math.max(0, v)) : 0.18; onChanged(); }} /></div>
+              </div>
+              <p class="hint" style="margin:2px 0 0">以 X 列作为指标名称、Y 列作为数值，每个数据源为一个系列。</p>
+            </div>
+          {/if}
           {#if chart.kind === "scatter"}
             <div class="fit-box">
               <div class="fit-head">
@@ -249,7 +405,7 @@
         {#if !dataApiOk}
           <div class="notice warn">当前宿主不支持只读数据查询（需要 Host API 1.4 与 host.data:read 权限），无法在数据源面板取数。</div>
         {/if}
-        {#each chart.datasets as ds (ds.id)}
+        {#each chart.datasets as ds, dsi (ds.id)}
           <div class="ds-card">
             <div class="ds-head">
               <div class="ds-name" title={ds.name}><i class="fa-solid fa-database ico"></i><span class="ellipsis">{ds.name}</span></div>
@@ -316,6 +472,34 @@
                 </select>
               </label>
             </div>
+            {#if chart.kind === "combo" || chart.kind === "bubble"}
+              <div class="ds-map ds-kind-map">
+                {#if chart.kind === "combo"}
+                  <label>系列类型
+                    <select value={ds.seriesKind ?? (dsi === 0 ? "bar" : "line")} onchange={(e) => { ds.seriesKind = e.currentTarget.value as "line" | "bar" | "area" | "scatter"; onChanged(); }}>
+                      <option value="bar">柱状</option>
+                      <option value="line">折线</option>
+                      <option value="area">面积</option>
+                      <option value="scatter">散点</option>
+                    </select>
+                  </label>
+                  <label>Y 轴
+                    <select value={ds.yAxis === "right" ? "right" : "left"} onchange={(e) => { ds.yAxis = e.currentTarget.value === "right" ? "right" : "left"; onChanged(); }}>
+                      <option value="left">左轴</option>
+                      <option value="right">右轴</option>
+                    </select>
+                  </label>
+                {/if}
+                {#if chart.kind === "bubble"}
+                  <label>大小字段（气泡）
+                    <select value={ds.sizeField ?? ""} onchange={(e) => { const v = e.currentTarget.value; ds.sizeField = v || undefined; onChanged(); if (v) onRefresh(ds); }}>
+                      <option value="">（默认大小）</option>
+                      {#each ds.columns as col}<option value={col}>{col}</option>{/each}
+                    </select>
+                  </label>
+                {/if}
+              </div>
+            {/if}
             <div class="ds-foot">
               <span class="ds-status" class:err={!!ds.error} title={ds.error || ""}>
                 <i class="dot" class:err={!!ds.error}></i>

@@ -4,9 +4,28 @@ English | [简体中文](README_CN.md)
 
 An ECharts-based visualization workbench plugin for DBX (package id: `io.github.immask-rgb.dbx-charts-workbench`): manage chart projects inside DBX, reuse your saved DBX connections for **read-only** queries, configure and render charts live, and expose chart tools to DBX's built-in AI and external MCP clients.
 
+## Screenshots
+
+Table to chart → automatic fetch → open the large chart view (demo data comes from a mock database, UI is the real plugin):
+
+![Table to chart → chart → large view](screenshots/demo.gif)
+
+| Workbench overview | Chart types (1) |
+| --- | --- |
+| ![Workbench](screenshots/workbench.png) | ![Chart types 1](screenshots/chart-types-1.png) |
+| **Chart types (2)** | **Scatter fit & outliers (large view)** |
+| ![Chart types 2](screenshots/chart-types-2.png) | ![Scatter fit](screenshots/scatter-fit.png) |
+| **100k-point scatter (raw mode)** | **Table to chart** |
+| ![100k-point scatter](screenshots/scatter-100k.png) | ![Table to chart](screenshots/table-to-chart.png) |
+| **Edit data source** | **Paged fetch (OFFSET / Keyset)** |
+| ![Edit data source](screenshots/dataset-edit.png) | ![Paging](screenshots/pagination.png) |
+| **Result view** | **Export / copy image** |
+| ![Result view](screenshots/result-view.png) | ![Export menu](screenshots/export-menu.png) |
+
 ## Features
 
-- **Chart workbench**: project tree (project → folders up to 3 levels → chart files, right-click new / copy / cut / paste / rename / delete), multi-chart canvas, right-side config panel (basic / axes / multiple data sources / test chart)
+- **Chart workbench**: project tree (project → folders up to 3 levels → chart files, right-click new / copy / cut / paste / rename / delete), multi-chart canvas, right-side config panel (basic / axes / chart-type options / multiple data sources / test chart)
+- **Chart types & options**: line / area (smooth or step line, line width, symbol size, data points), bar / hbar (stacked, 100% stacked, bar width, corner radius), combo (per-dataset series type bar / line / area / scatter and left / right Y axis), bubble (third-column size field), boxplot (1.5×IQR or min/max whiskers, outliers, mean marker), histogram (auto / manual bins, count / percent, mean & median reference lines), radar (shape, max, fill); common options: legend position (top / bottom), data labels, zoom toolbar (dataZoom)
 - **Open chart (large view)**: the open button on a chart card, double-clicking the card, or "打开大图查看" in the ⋮ menu opens a large chart page (like the result view) with a big canvas, a data table (first 500 rows preview), copy / export PNG, export CSV and a right-click menu; close with "返回工作台" or Esc
 - **Scatter fit & outliers**: scatter charts can enable a linear or quadratic least-squares fit or a **custom formula** (e.g. `a*exp(-b*x)+c` with parameter initial values; safe expression parser + Levenberg–Marquardt, showing fitted parameters and R²; above 2000 points the parameters are estimated on a 2000-point sample and residuals use all points); points whose residual exceeds threshold × robust sigma (MAD × 1.4826, default 3σ, step 0.1, adjustable) are marked as red diamonds, and marking can be turned off separately
 - **Data sources**: reuse saved DBX connections with table mode or read-only SQL; database / schema / table / field dropdowns load automatically; each data source has an **Edit** dialog for its full configuration (changing source or field mapping clears the cache and refetches)
@@ -20,7 +39,7 @@ An ECharts-based visualization workbench plugin for DBX (package id: `io.github.
 
 ## Chart types
 
-Line, scatter, vertical bar, horizontal bar, area, pie / donut. Radar, heatmap, error bars / fit lines / histograms are planned.
+Line, area, vertical bar, horizontal bar, combo, scatter (with fit / outliers / custom formula), bubble, pie / donut, boxplot, histogram, radar. Heatmap, candlestick and error bars are planned.
 
 ## Supported databases
 
@@ -49,7 +68,7 @@ Requires DBX **≥ 0.5.68**; data queries need Host API **1.4+** (capabilities a
 
 Count → paging (OFFSET by default; Keyset requires the user to confirm a unique sort key) → per-page sidecar cache (LRU eviction above the 200 MB default) → downsampling (min-max envelope for lines, stride sampling for scatter; default 3000 points per series, 20000 total) or switch to raw points (above the 50000 default raw limit a confirmation dialog warns about lag). All parameters live in the titlebar "设置".
 
-Not yet implemented: raw viewport down-drill on zoom, automatic 2D density heatmap for huge scatter sets, WebGL performance mode.
+Not yet implemented: raw viewport down-drill on zoom, automatic 2D density heatmap for huge scatter sets, WebGL performance mode, heatmap / candlestick / error bars.
 
 ## Development
 

@@ -506,7 +506,7 @@ mod tests {
         assert_eq!(r["isError"], true);
         assert!(tool_text(&r).contains("name"));
         // bad kind
-        let r = call(&store, "chart_upsert", &json!({ "name": "c", "kind": "radar", "data": { "columns": ["x", "y"], "rows": [[1, 2]] } })).unwrap();
+        let r = call(&store, "chart_upsert", &json!({ "name": "c", "kind": "unknown-kind", "data": { "columns": ["x", "y"], "rows": [[1, 2]] } })).unwrap();
         assert_eq!(r["isError"], true);
         assert!(tool_text(&r).contains("不支持的图表类型"));
         // unknown y field
