@@ -1,39 +1,86 @@
-# DBX Charts
+# DBX Charts Workbench
 
-基于 ECharts 的 DBX 可视化插件：在 DBX 里管理图表项目，复用已保存的数据库连接取数，实时配置并渲染图表，同时把图表工具暴露给内置 AI 与外部 MCP 客户端。
+[简体中文](#简体中文) | [English](#english)
 
-## 功能
+> ECharts-based scientific & computing data visualization workbench plugin for [DBX](https://dbxio.com): manage chart projects, reuse your saved DBX connections for **read-only** queries, configure and render charts live, and expose chart tools to DBX's built-in AI and external MCP clients.
+
+---
+
+## 简体中文
+
+### 简介
+
+**DBX Charts Workbench** 是一个 DBX 插件（`io.github.immask-rgb.charts`），基于 ECharts 6 构建。它把「项目 → 文件夹 → 图表文件」的可视化工作台搬进 DBX：复用 DBX 已保存的数据库连接做只读取数，实时配置并渲染图表，同时通过 MCP 工具让内置 AI / 外部 AI 客户端帮你生成图表。
+
+插件**严格只读**：不申请任何写数据库权限，没有数据库驱动，也拿不到连接串或凭据；所有查询都经过 DBX 宿主的只读闸门。
+
+### 功能
 
 - **图表工作台**：三栏布局（项目树 / 多图表画布 / 右侧配置面板）
-  - 项目树：项目 → 目录（最多 3 层）→ 图表文件；右键菜单支持新建项目/目录/图表文件、复制、剪切、粘贴、重命名、删除
-  - 配置面板：① 基础（标题、图例、动画、配色）② 坐标轴（轴名、线性/对数、网格线、双 Y 轴）③ 数据源（多数据集并列，可来自不同连接；表模式 / 只读 SQL；字段映射；刷新）④ 测试图表（基于当前配置试绘预览 + 配置检查，不修改画布）
+  - 项目树：项目 → 目录（最多 3 层）→ 图表文件；右键菜单支持新建项目 / 目录 / 图表文件、复制、剪切、粘贴、重命名、删除
+  - 配置面板：① 基础（标题、图例、动画、配色）② 坐标轴（轴名、线性 / 对数、网格线、双 Y 轴）③ 数据源（多数据集并列，可来自不同连接；表模式 / 只读 SQL；字段映射；刷新）④ 测试图表（按当前配置试绘预览 + 配置检查，不修改画布）
 - **新建图表（子页面）**：在目录上右键「新建图表文件」，可多选图表类型，一次创建多个图表
 - **结果视图（子页面）**：查询结果工具栏「图表」按钮 → 自动推荐图表 → 可保存到项目
 - **表转图表**：在连接树的表节点右键「用图表打开」，打开工作台并预填数据源
-- **AI 助手**：工作区推荐问题；MCP 工具 `chart_get_guide`、`chart_list_projects`、`chart_read`、`chart_create_project`、`chart_upsert`；`external_tools: true`，外部 MCP 客户端（Claude Code / Cursor 等）可通过 DBX 的 MCP 服务器直接调用
+- **AI 助手**：工作区推荐问题；MCP 工具 `chart_get_guide`、`chart_list_projects`、`chart_read`、`chart_create_project`、`chart_upsert`；`external_tools: true`，外部 MCP 客户端（Claude Code / Cursor 等）可通过 DBX 的 MCP 服务器调用
 - **「图表工作区」锚点连接**：纯本地的 connection-provider，不需要网络与凭据，用于把插件 MCP 工具附加到 AI 会话
+- **数据库 / Schema / 表 / 字段联动下拉**：元数据来自只读查询，随连接、数据库、Schema、表的选择自动刷新，并自动猜测 X / Y 字段
+- **大数据量分页取数**：先 `COUNT(*)`，超过每页行数时自动分页（OFFSET / Keyset）取回全量并缓存在 sidecar；超 5 万行时提示优先使用 SQL 聚合 / 下推；支持降采样与原始点切换、渐进式绘制、可取消
+- **可调设置**：每页行数、同连接并发、每系列 / 总点数预算、原始模式上限、大表提示阈值、单次任务最大行数、缓存上限、默认渲染模式、渐进式绘制
 
-## 首版图表类型
+### 支持的图表类型
 
-折线图、散点图、柱状图、条形图、面积图、饼图/环图。雷达图、热力图以及误差棒/拟合线/直方图在后续版本提供
-（新建图表页的雷达图、热力图卡片当前置灰并标注「后续」）。
+折线图、散点图、柱状图、条形图、面积图、饼图 / 环图。雷达图、热力图以及误差棒 / 拟合线 / 直方图在后续版本提供（新建图表页的雷达图、热力图卡片当前置灰并标注「后续」）。
 
 > 画布显示当前项目内的全部图表文件（每个文件一张图，多张图平铺成网格）；点选哪张卡片，右侧面板就配置哪张。
 
-## 目录结构
+### 支持的数据库
 
-```text
-.
-├── manifest.json            # 运行时契约
-├── dbx-plugin.toml          # 打包与 dev 构建配置
-├── assets/                  # 图标等包内资源
-├── ui/                      # 前端构建输出（vite 构建到根目录 ui/，不提交）
-├── web/                     # Svelte 5 + Vite + TypeScript + ECharts 前端源码
-├── backend/                 # Rust sidecar：项目/图表文件存储、工作区连接、MCP 工具
-└── .github/workflows/       # 发布工作流
-```
+所有通过 DBX 支持、且 DBX 只读闸门允许 SQL 查询的连接都可作为数据源（MySQL / MariaDB / TiDB / OceanBase / Doris / StarRocks / GoldenDB、PostgreSQL / Kingbase / openGauss、SQL Server、SQLite、Oracle、达梦、ClickHouse、TDengine 等）。不同方言的元数据查询、标识符引号与分页语法已做适配：
 
-## 开发
+| 方言 | 数据库 / Schema / 表清单来源 |
+| --- | --- |
+| MySQL 系（MySQL / MariaDB / TiDB / OceanBase / Doris / StarRocks / GoldenDB） | `information_schema.SCHEMATA / TABLES`（Schema 与数据库同义） |
+| PostgreSQL 系（PostgreSQL / Kingbase / openGauss） | `pg_database`、`information_schema.schemata / tables` |
+| SQL Server | `sys.databases / sys.schemas`、`INFORMATION_SCHEMA.TABLES`；分页 `OFFSET … FETCH` |
+| SQLite | `sqlite_master` |
+| Oracle / 达梦 | `all_users` / `user_tables`；Oracle 分页 `OFFSET … FETCH` |
+| ClickHouse | `system.databases / system.tables` |
+| TDengine（涛思数据） | `information_schema.ins_databases / ins_tables / ins_columns`；标识符 `` `db`.`table` `` |
+| 其他 | 回退 `information_schema`；字段优先用宿主 `getTableMetadata`，失败回退零行 `SELECT … WHERE 1=0` |
+
+> TDengine 与真实桌面 DBX 的完整授权 / 右键菜单 / AI 工具流程尚需在真实环境中最终确认（见「已知限制」）。
+
+### 安装与使用
+
+要求 DBX **≥ 0.5.68**；数据源查询需要 Host API **1.4+**（插件按运行期能力探测，缺失时给出降级提示）。
+
+1. 在 DBX 插件中心安装 / 导入发布页的 `.dbxp` 包（或本地 `dbx-plugin package .` 后导入）。
+2. 在 DBX 中打开一个已保存的数据库连接。
+3. 打开「图表工作台」：右键项目树新建项目 / 目录 / 图表文件，或右键表节点「用图表打开」。
+4. 在右侧「数据源」里添加数据源（选择连接 → 数据库 → Schema → 表 → X/Y 字段），点「刷新」取数；数据超过每页行数时会弹出分页取数设置。
+5. 需要更大数据量时，可在设置里调整展示预算 / 原始上限 / 分页参数；超过 5 万行建议先在 SQL 里做聚合或分桶。
+
+**AI / MCP 启用步骤**：① 在插件中心为本插件添加一个「图表工作区」连接并打开（纯本地锚点，无凭据、不联网）；② 在「插件中心 → 已安装 → 内置 AI 工具」开启 DBX Charts；③ 在 AI 会话中附加「图表工作区」连接（或直接点工作台「AI 助手」按钮，会自动带上该连接）；④ Agent 先调只读的 `chart_get_guide / chart_list_projects / chart_read`，再用 `chart_upsert` 写入图表文件（写操作由宿主弹确认）。外部 MCP：在「设置 → MCP → 能力」授权后以 `dbx_charts__chart_upsert` 等名称调用。
+
+### 数据与权限（只读保证）
+
+- 仅声明 `host.workbench`、`host.connections:read`、`host.data:read`、`host.schema:read`、`host.events`、`host.ai`；没有写 SQL / DDL / 编辑连接之类的权限（Host API 本身也不提供写接口），不申请网络权限
+- 所有取数走 `window.dbxPlugin.queryData`（`host.data:read`）：宿主只接受单条被 DBX SQL 风险分类器判定为只读的语句；`INSERT / UPDATE / DELETE / DDL / SELECT … FOR UPDATE / 多语句 / USE` 会被宿主拒绝；只允许已打开连接，首次按连接由用户弹窗授权
+- 表模式只生成 `SELECT * FROM <带引号的安全标识符>`（引号转义）；SQL 模式发送前做一次本地首关键字检查（仅 `SELECT / WITH / SHOW / DESCRIBE / EXPLAIN / PRAGMA / VALUES` 放行），最终以宿主分类器为准
+- Sidecar（Rust）依赖只有 `dbx-plugin-sdk / serde / serde_json`，没有任何数据库客户端；只读写 `DBX_PLUGIN_DATA_DIR` 下的 JSON 文件（`projects/`、`datasets/`、`settings.json`），不接收数据库凭据
+- MCP 工具不执行 SQL：`chart_upsert` 等只读写图表项目文件，数据由 AI 取得后以 `{columns, rows}` 传入
+- 「图表工作区」连接是纯本地锚点：`connection/test|connect|disconnect` 直接返回成功，不拨号
+
+### 大数据量说明
+
+- 每次查询先执行 `COUNT(*)`（表模式 `COUNT(*) FROM 表`，SQL 模式包装子查询）；若用户 SQL 里已有 `LIMIT` 则不自动分页，按单次查询（≤5000 行）取回
+- **分页取全量**（总数 > 每页行数，默认 2000 行）：OFFSET 分页（默认，按设置并发成批并行，默认同连接 2 路）或 Keyset 游标（需用户确认唯一且可排序的排序键，顺序拉取，深页成本恒定）；超过 5 万行先提示优先 SQL 聚合 / 分桶
+- **渐进式绘制**：第 1 页立刻出预览，后台按页取数并每 ~500ms 合并更新一次，可随时取消
+- **缓存与展示**：原始 X/Y 数据分页缓存在 `DBX_PLUGIN_DATA_DIR/datasets/<id>/`（`pages/NNNNNN.json` + `meta.json`），超缓存上限（默认 200 MB）按 LRU 淘汰；图表文件只存配置 + 当前展示层快照
+- **降采样 / 原始切换**：默认降采样（折线 / 面积用 min-max 包络保留尖峰，散点均匀步长抽样；每系列默认 3000 点、总 20000 点上限）；原始模式超过上限（默认 50000 点）先确认“可能卡顿”，可确认后渲染全部原始点；>2000 关动画 / 隐藏 symbol，散点启用 ECharts `large`，>20000 关 tooltip
+
+### 开发
 
 需要 Node.js 22+、Rust 工具链，以及 `dbx-plugin` CLI（`npm install -g @dbx-app/plugin-cli`）。
 
@@ -41,7 +88,7 @@
 # 安装前端依赖
 npm --prefix web install
 
-# 构建前端（输出到根目录 ui/；也可以 npm --prefix web run build 或 node web/scripts/build.mjs --watch）
+# 构建前端（输出到根目录 ui/；也可以 node web/scripts/build.mjs --watch）
 node web/scripts/build.mjs
 
 # 启动本地开发宿主（自动构建 Rust sidecar；加载现有 ui/）
@@ -51,83 +98,164 @@ dbx-plugin dev --path . --port 5190
 dbx-plugin package .
 ```
 
-> **Windows 注意**：`dbx-plugin dev` 会把工作目录规范成 `\\?\D:\...` 形式，CMD / npm 在该目录下会报
-> `UNC paths are not supported` / `lstat 'D:'`。因此本项目**没有**在 `dbx-plugin.toml` 里启用 `[dev].ui_build`
-> 自动构建，请先手动构建前端（上面的 `node web/scripts/build.mjs`），再启动 dev 宿主或打包。
-> 开发时可用另一个终端跑 `node web/scripts/build.mjs --watch` 实时构建。
+> **Windows 注意**：`dbx-plugin dev` 会把工作目录规范成 `\\?\D:\...` 形式，CMD / npm 在该目录下会报 `UNC paths are not supported` / `lstat 'D:'`。因此本项目没有在 `dbx-plugin.toml` 里启用 `[dev].ui_build` 自动构建，请先手动构建前端，再启动 dev 宿主或打包。
 
-`dbx-plugin dev` 只模拟 Host API 1.0：能验证项目树、图表文件、ECharts 渲染、配置实时更新、测试图表与自动保存；
-它**不提供** `connectionsApi` / `dataApi` / `schemaMetadataApi`，因此数据源查询、表转图表预填、结果视图和 AI 工具
-需要在真实 DBX（Host API 1.4+）中验证。界面会在能力缺失时给出降级提示。
+`dbx-plugin dev` 只模拟 Host API 1.0：可以验证项目树、图表文件、ECharts 渲染、配置实时更新、测试图表与自动保存；它**不提供** `connectionsApi` / `dataApi` / `schemaMetadataApi`，数据源查询、表转图表预填、结果视图与 AI 工具需在真实 DBX（Host API 1.4+）中验证。界面在能力缺失时会给出降级提示。
 
-`manifest.json` 声明 `engines.host_api: "1"` 以兼容 dev 宿主和较旧 DBX；数据源查询按运行期能力探测
-（`capabilities.dataApi`，Host API 1.4+；`connectionsApi`、`schemaMetadataApi` 同理）。
+`manifest.json` 声明 `engines.host_api: "1"` 以兼容 dev 宿主与较旧 DBX；数据源查询按运行期能力探测（`capabilities.dataApi` 等）。
 
-**界面**：工作台 / 新建图表 / 结果视图的样式与结构以 `docs/prototype/index.html` 为准（该目录仅本地保留，不提交）。
-图标使用 Font Awesome Free 6.5.1 子集（`web/src/styles/fa.css`，只保留 woff2 并由 Vite 以 `assetsInlineLimit`
-内联为 data: URL）——DBX 沙箱的 CSP 为 `font-src data: blob:`，外部字体文件会被拦截。新增图标时把对应 class 与码点补进 `fa.css`。
+**界面**：图标使用 Font Awesome Free 6.5.1 子集（`web/src/styles/fa.css`，woff2 由 Vite 以 `assetsInlineLimit` 内联为 data URL）——DBX 沙箱的 CSP 为 `font-src data: blob:`，外部字体文件会被拦截；新增图标时把对应 class 与码点补进 `fa.css`。
 
-## 数据与权限
-
-- 数据查询走 DBX Host API：`host.connections:read` 列连接、`host.schema:read` 读表结构、`host.data:read` 执行单条只读查询；首次使用某连接由 DBX 弹窗授权
-- 插件后端不接触数据库凭据；所有项目/图表文件保存在 sidecar 数据目录 `DBX_PLUGIN_DATA_DIR/projects/`
-- 不申请网络权限；ECharts 本地打包
-- **单次查询行数**：DBX 宿主对 `host.data:read` 单次最多返回 5000 行（默认 500，另受 8 MiB 响应体积与最长 60 秒超时限制）。本插件默认请求 5000 行，可在添加数据源弹窗或数据源卡片底部调整为 500 / 1000 / 2000 / 5000；达到上限时宿主返回 `truncated: true`，界面会显示「已截断」。需要超过 5000 行才能画图时，请用 SQL 聚合 / 分桶 / 抽样（例如 `GROUP BY`）把结果行数降下来，或按区间拆成多个 SQL 数据集并列展示。
-- **数据库 / Schema / 表 / 字段下拉联动**：添加数据源弹窗与数据源卡片的「数据库 → Schema → 表名 → X/Y 字段」全部是自动下拉（切换连接 / 数据库 / Schema / 表时自动刷新）。清单来自只读元数据查询（经 `host.data:read`）：MySQL 类用 `information_schema.SCHEMATA / TABLES`、PostgreSQL 类用 `pg_database` + `information_schema.schemata / tables`、SQL Server 用 `sys.databases / sys.schemas` + `INFORMATION_SCHEMA.TABLES`、SQLite 用 `sqlite_master`、Oracle 用 `all_users / user_tables`、达梦用 `all_tables` 的 OWNER、ClickHouse 用 `system.databases / system.tables`、TDengine 用 `information_schema.ins_databases / ins_tables / ins_columns`，其余回退 `information_schema`；字段清单优先用 `host.schema:read` 的 `getTableMetadata`，失败回退零行 `SELECT ... WHERE 1=0`（TDengine 回退 `ins_columns`）。MySQL / ClickHouse 的 Schema 与数据库同义、SQLite 无此层，对应下拉只显示「（默认）」；每次对某连接首次读取元数据都走 DBX 的只读授权弹窗。
-- **TDengine（涛思数据）**：DBX 自带 `tdengine` 连接类型（`agents/drivers/tdengine`），其只读闸门 `supports_sql_query` 未排除 TDengine。插件对 `dbType` 含 `tdengine` / `taos` 的连接做了适配：库/表下拉与字段探测走 `information_schema.ins_databases / ins_tables / ins_columns`，标识符用反引号 `` `db`.`table` ``，Schema 不适用，X/Y 默认映射按 `col_type` 判断（TIMESTAMP 作为 X、数值列作为 Y）。**尚未在真实 TDengine 实例上实机验证**；时序数据建议在 SQL 中用 `INTERVAL(...)` 聚合（附带规避单次 5000 行上限）。
-
-## 大数据量取数（已实现）
-
-当一次查询结果超过「每页行数」（默认 2000）时，数据源会自动切换为**分页取全量**流程（全部经 `host.data:read` 只读查询，不绕过 DBX 只读闸门）：
-
-1. **计数**：先执行 `SELECT COUNT(*) AS total FROM (<SQL>)`（表模式为 `COUNT(*) FROM 表`）；计数失败时提示“暂时无法统计总行数”，仍可分页尝试。用户 SQL 里已经写了 `LIMIT` 时不走分页，直接按单次查询（≤5000 行）取回。
-2. **分页取数弹窗**：显示总行数；总行数超过「大表聚合提示阈值」（默认 50000）时先提示「建议优先用 SQL 聚合 / 分桶」；可设置每页行数（默认取设置里的 2000）与分页方式：
-   - **OFFSET 分页**（默认，无需排序键）：按方言生成 `LIMIT n OFFSET m`（SQL Server `OFFSET…FETCH`，TDengine `LIMIT m, n`，Oracle `OFFSET…FETCH`）；已知总数时按设置里的「同连接并发」成批并行拉取（默认 2）。
-   - **Keyset 游标**（大表推荐）：需要用户填写**唯一且可排序的排序键**（主键 / 时间+主键），生成 `WHERE 键 > 上一页末值 ORDER BY 键 LIMIT n`；顺序拉取，深页成本恒定。
-3. **渐进式绘制**：第 1 页（默认 ≤2000 点）立刻出预览，之后按页取数并在约每 500ms 合并更新一次图表；底部进度条显示「已取 X / 约 Y 行 · 第 N 页」，可随时「取消取数」（已取部分保留）。`取消` 或达到「单次任务最大行数」（默认 100 万）时停止并提示。
-4. **sidecar 数据集缓存**：分页取回的 X/Y 数据（按列映射后的两列）写入 `DBX_PLUGIN_DATA_DIR/datasets/<id>/`，每页一个 JSON 分块（`pages/000000.json`）+ `meta.json`（总行数、已取行数、页数、策略、字段映射、游标、done 等）；图表文件只保存数据源配置 + 当前展示层的快照（很小），刷新时复用已保存的分页策略与页大小；旧缓存自动删除；总缓存超过「缓存上限」（默认 200 MB）时按 LRU 淘汰最久未访问的数据集。
-5. **降采样与原始切换**：默认降采样展示，Rust sidecar 计算——折线/面积用**min-max 包络**（每桶保留最小、最大与首点，尖峰不丢），散点用均匀步长抽样；每系列点数默认 3000、总点数预算 20000（两者取较小值，均可调）。数据源卡片出现「显示：降采样 / 原始」开关：
-   - 原始模式把全部已取原始点交给 ECharts（数据量超过「原始模式上限」，默认 50000 点时先弹窗确认“可能卡顿”，可确认仍渲染全部原始点）；
-   - 大数据渲染优化：点数 >2000 关闭动画、折线隐藏 symbol 并加宽/变细线宽、禁用逐点 hover；点数 >20000 关闭 tooltip；散点 >2000 点启用 ECharts `large` 大批量路径与渐进渲染。
-6. **设置面板**（顶栏「设置」，持久化到 sidecar `settings.json`，保存后立即生效）：每页行数（500–5000）、同连接并发（1–4）、每系列点数（500–10000）、总点数预算（2000–100000）、原始模式上限（0=不限）、大表聚合提示阈值、单次任务最大行数、缓存上限 MB、默认渲染模式（降采样/原始）、渐进式绘制开关。超出范围的数值由 sidecar 自动夹紧。
-
-当前版本尚未实现（后续）：缩放区间下钻（dataZoom 区间 → sidecar `slice` 原始切片，sidecar 接口已就绪）、散点超大数据的 2D 密度热力自动切换、WebGL 性能模式、CSV 导出。Keyset 的排序键当前由用户手填（不会自动猜主键）；OFFSET 深页在超大表上仍可能较慢，建议大表用 Keyset 或先 SQL 聚合。
-
-## 表转图表与 AI 助手
-
-**表转图表（context-menu 入口）**
-- 在 DBX 连接树的表节点上右键「用图表打开」，工作台以 `TableContext`（connectionId / database / schema / table）打开：自动选择（或创建）项目「我的图表」，新建图表「<表名> · 图表」，并预填一个**表模式**数据源（连接、表、由 `getTableMetadata` 得到并猜好的 X/Y 字段），点数据源卡片里的「刷新」即按只读 SELECT 取数绘图。
-- 已在 mock Host Bridge 下验证：上下文进入 → 预填数据源 → 表/字段下拉就绪 → 刷新 → 渲染；真实 DBX 中的右键菜单动作与真实上下文仍需在桌面端最终确认。
-
-**内置 AI 聊天（使用 DBX 全局 AI 面板，插件不内嵌聊天 UI）**
-- 插件通过 Host API 接入宿主自带的 AI 面板：`ai.setRecommendations` 注册推荐问题、标题栏「AI 助手」按钮调用 `ai.openConversation({ mode: "agent", context: { connectionId: 图表工作区, projectId, chartId } })`。
-- 启用步骤：① 在插件中心为本插件添加一个「图表工作区」连接并打开（纯本地锚点，无凭据、不联网）；② 在「插件中心 → 已安装 → 内置 AI 工具」开启 DBX Charts；③ 在 AI 会话中附加「图表工作区」连接（或直接点工作台的「AI 助手」按钮，会自动带上该连接）；④ Agent 先调只读的 `chart_get_guide / chart_list_projects / chart_read`，再用 `chart_upsert` 写入图表文件（写操作由宿主弹确认）。
-- 工具只读写图表项目文件，不执行 SQL：取数由 DBX 自带的数据库工具完成，AI 把 `{columns, rows}` 传给 `chart_upsert`。
-- 外部 MCP（Claude Code / Cursor 等）：manifest 声明 `external_tools: true` 与各工具 `access`，在「设置 → MCP → 能力」授权后以 `dbx_charts__chart_upsert` 等名称调用。
-- 已在 mock Host Bridge 下验证：`setRecommendations` 调用、有/无「图表工作区」连接时 `openConversation` 的 `agent`/`ask` 模式与上下文、manifest 的 mcp/tools/context-menu 声明；sidecar 的 `mcp/tools` / `mcp/call` 已通过 JSON-RPC 冒烟测试。真实 DBX 中仍需确认插件连接类型名是否为「图表工作区」以及 AI 工具授权流程。
-
-## 只读保证（不会修改数据库）
-
-本插件**只申请只读能力**，不存在任何写入数据库的路径：
-
-1. **权限面**：Manifest 只声明 `host.data:read`（只读数据查询）、`host.schema:read`（表结构）、`host.connections:read`（脱敏连接列表）、`host.events`、`host.ai`、`host.workbench`；没有写 SQL、DDL、DDL 执行或 `connections:edit` 之类的权限（Host API 本身也不提供写接口）。
-2. **查询闸门在 DBX 宿主**：所有取数都走 `window.dbxPlugin.queryData`（`host.data:read`）。宿主只接受**单条**被 DBX SQL 风险分类器判定为只读的语句；`INSERT / UPDATE / DELETE / DDL / SELECT … FOR UPDATE / 多语句 / USE` 都会被宿主拒绝，且只允许已打开连接、首次按连接由用户弹窗授权、可随时撤销。插件无法绕过这道闸门——它没有数据库驱动，也拿不到连接串或密码。
-3. **表模式**：`buildTableSql` 只生成 `SELECT * FROM <带引号的安全标识符>`；标识符内的引号会转义，不能借此拼接第二条语句。
-4. **SQL 模式**：文本框允许用户输入 SQL，但只原样交给 `queryData`；发送前还会做一次本地首关键字检查（仅 `SELECT / WITH / SHOW / DESCRIBE / EXPLAIN / PRAGMA / VALUES` 放行），最终仍以宿主分类器为准。
-5. **Sidecar 不碰数据库**：Rust 后端依赖只有 `dbx-plugin-sdk / serde / serde_json`，没有任何数据库客户端；它只读写 `DBX_PLUGIN_DATA_DIR` 下的项目 JSON 文件，不接收数据库凭据。
-6. **MCP 工具不执行 SQL**：`chart_upsert` 等只读写图表项目文件，数据由 AI 自行取数后以 `{columns, rows}` 传入；工具不下发任何 SQL。
-7. **「图表工作区」连接**是纯本地锚点：`connection/test|connect|disconnect` 直接返回成功，不拨号。
-
-进一步的运维级保险：给数据库连接配置**只读数据库账号**，或在 DBX 中连接只读副本。即使宿主分类器将来放开某类语句，数据库账号本身也没有写权限。
-
-## 存储格式
+### 目录结构
 
 ```text
-$DBX_PLUGIN_DATA_DIR/projects/
-├── index.json                       # 项目列表
-└── <projectId>/
-    ├── project.json                 # 项目元数据 + 目录 + 图表索引
-    └── charts/<chartId>.json        # 单个图表文件（配置 + 数据集快照）
+.
+├── manifest.json            # 运行时契约
+├── dbx-plugin.toml          # 打包与 dev 构建配置
+├── .dbx-store.json          # DBX Store 上架文案
+├── assets/                  # 图标等包内资源
+├── ui/                      # 前端构建输出（vite 构建到根目录 ui/，不提交）
+├── web/                     # Svelte 5 + Vite + TypeScript + ECharts 前端源码
+├── backend/                 # Rust sidecar：项目/图表存储、数据集缓存、设置、工作区连接、MCP 工具
+├── .github/workflows/       # 发布工作流
+└── LICENSE                  # Apache-2.0
 ```
 
-目录层数按项目根下的层数计（项目根不算），最多 3 层；后端在创建/移动/复制时强制校验。
+### 已知限制（后续）
+
+- 缩放区间下钻（dataZoom 区间 → sidecar 原始点切片；sidecar `slice` 接口已就绪，前端缩放联动未接）
+- 散点超阈值自动切 2D 密度热力（当前为散点降采样 + ECharts `large`）、WebGL 性能模式、CSV 导出
+- Keyset 排序键需用户手填，未自动猜主键；OFFSET 深页在超大表上可能较慢
+- TDengine 适配基于源码与文档实现，尚未在真实 TDengine 实例上实机验证；真实桌面 DBX 的右键菜单、AI 工具授权与连接类型名称需最终确认
+
+### 许可证
+
+[Apache-2.0](LICENSE)
+
+---
+
+## English
+
+### Overview
+
+**DBX Charts Workbench** is a DBX plugin (`io.github.immask-rgb.charts`) built on ECharts 6. It brings a project → folder → chart-file visualization workbench into DBX: reuse your saved DBX connections for **read-only** queries, configure and render charts live, and let DBX's built-in AI or external MCP clients create charts for you.
+
+The plugin is **strictly read-only**: it requests no database-write permissions, ships no database drivers, and never sees connection strings or credentials. Every query goes through DBX's host read-only gate.
+
+### Features
+
+- **Chart workbench**: three-column layout (project tree / multi-chart canvas / right config panel)
+  - Project tree: project → folders (max 3 levels) → chart files; context menu supports new project / folder / chart, copy, cut, paste, rename, delete
+  - Config panel: ① Basic (title, legend, animation, palette) ② Axes (names, linear/log, grid, dual Y axis) ③ Data sources (multiple datasets side by side, possibly from different connections; table mode / read-only SQL; field mapping; refresh) ④ Test chart (dry-run preview + config checks without touching the canvas)
+- **New chart (sub-page)**: right-click a folder → "新建图表文件", pick multiple chart types and create several chart files at once
+- **Result view (sub-page)**: the "图表" button in the query result toolbar recommends charts and saves them to a project
+- **Table to chart**: right-click a table node in the connection tree → "用图表打开" opens the workbench with a prefilled data source
+- **AI assistant**: workspace recommendations; MCP tools `chart_get_guide`, `chart_list_projects`, `chart_read`, `chart_create_project`, `chart_upsert`; `external_tools: true` lets external MCP clients (Claude Code / Cursor, etc.) call them through DBX's MCP server
+- **"图表工作区" anchor connection**: a purely local connection provider (no network, no credentials) used to attach the plugin's MCP tools to an AI conversation
+- **Cascading dropdowns** for database / schema / table / X-Y fields, loaded from read-only metadata queries and refreshed when the selection changes
+- **Large-dataset paging**: `COUNT(*)` first, then automatic paging (OFFSET / Keyset) into a sidecar cache; a hint suggests SQL-side aggregation when the result exceeds 50k rows; downsampled and raw rendering, progressive drawing, cancel anytime
+- **Tunable settings**: rows per page, per-connection concurrency, per-series/total point budgets, raw-mode limit, large-table hint threshold, max rows per job, cache limit, default render mode, progressive drawing
+
+### Chart types
+
+Line, scatter, vertical bar, horizontal bar, area, pie/donut. Radar, heatmap, and error bars / fit lines / histograms will come in later versions (radar and heatmap cards are currently disabled and marked "后续").
+
+> The canvas shows every chart file in the current project (one chart per file, tiled in a grid); click a card to edit it in the right panel.
+
+### Supported databases
+
+Any DBX connection that supports SQL queries through DBX's read-only gate can be used as a data source (MySQL / MariaDB / TiDB / OceanBase / Doris / StarRocks / GoldenDB, PostgreSQL / Kingbase / openGauss, SQL Server, SQLite, Oracle, Dameng, ClickHouse, TDengine, …). Dialect-specific metadata queries, identifier quoting, and paging syntax are adapted:
+
+| Dialect | Database / schema / table listing |
+| --- | --- |
+| MySQL family | `information_schema.SCHEMATA / TABLES` (schema == database) |
+| PostgreSQL family | `pg_database`, `information_schema.schemata / tables` |
+| SQL Server | `sys.databases / sys.schemas`, `INFORMATION_SCHEMA.TABLES`; paging with `OFFSET … FETCH` |
+| SQLite | `sqlite_master` |
+| Oracle / Dameng | `all_users` / `user_tables`; Oracle paging with `OFFSET … FETCH` |
+| ClickHouse | `system.databases / system.tables` |
+| TDengine | `information_schema.ins_databases / ins_tables / ins_columns`; identifiers as `` `db`.`table` `` |
+| Others | Fallback to `information_schema`; columns prefer host `getTableMetadata`, falling back to a zero-row `SELECT … WHERE 1=0` |
+
+> Full TDengine and real desktop DBX flows (authorization dialogs, context-menu handoff, AI tool authorization) still need final verification in a real environment (see Known limitations).
+
+### Installation & usage
+
+Requires DBX **≥ 0.5.68**; data-source queries need Host API **1.4+** (capabilities are probed at runtime; the UI degrades gracefully when unavailable).
+
+1. Install/import the `.dbxp` from the releases page in DBX's Plugin Center (or run `dbx-plugin package .` locally and import it).
+2. Open a saved database connection in DBX.
+3. Open the Chart Workbench: create projects/folders/chart files from the project tree context menu, or right-click a table node → "用图表打开".
+4. In the "数据源" panel, add a data source (connection → database → schema → table → X/Y fields) and click "刷新"; when the row count exceeds the page size, a paging dialog appears.
+5. Tune budgets / raw limit / paging parameters in Settings; for more than 50k rows, prefer SQL aggregation or bucketing first.
+
+**Enabling AI / MCP**: ① add and open a "图表工作区" connection for this plugin in Plugin Center (local anchor, no credentials, no network); ② enable DBX Charts under Plugin Center → Installed → Built-in AI tools; ③ attach the "图表工作区" connection to the AI conversation (or click the workbench "AI 助手" button, which attaches it automatically); ④ the agent calls read-only `chart_get_guide / chart_list_projects / chart_read`, then writes chart files with `chart_upsert` (the host asks for confirmation on writes). External MCP: authorize under Settings → MCP → Capabilities, then call tools such as `dbx_charts__chart_upsert`.
+
+### Data & permissions (read-only guarantee)
+
+- Declares only `host.workbench`, `host.connections:read`, `host.data:read`, `host.schema:read`, `host.events`, `host.ai`; no write-SQL / DDL / connection-edit permissions (the Host API exposes none), and no network permission
+- All queries go through `window.dbxPlugin.queryData` (`host.data:read`): the host accepts only a single statement classified as read-only by DBX's SQL risk classifier; `INSERT / UPDATE / DELETE / DDL / SELECT … FOR UPDATE / multiple statements / USE` are rejected; only open connections are allowed, with per-connection user consent on first use
+- Table mode only builds `SELECT * FROM <quoted identifier>` (quotes escaped); SQL mode runs a local first-keyword check (`SELECT / WITH / SHOW / DESCRIBE / EXPLAIN / PRAGMA / VALUES`) before the host classifier has the final say
+- The Rust sidecar depends only on `dbx-plugin-sdk / serde / serde_json` and contains no database client; it only reads/writes JSON files under `DBX_PLUGIN_DATA_DIR` (`projects/`, `datasets/`, `settings.json`) and never receives credentials
+- MCP tools never execute SQL: `chart_upsert` etc. only read/write chart project files; data is fetched by the AI and passed in as `{columns, rows}`
+- The "图表工作区" connection is a local anchor: `connection/test|connect|disconnect` return success without dialing
+
+### Large datasets
+
+- Each refresh starts with `COUNT(*)` (table mode `COUNT(*) FROM table`, SQL mode subquery wrapper); a user SQL that already contains `LIMIT` skips paging and runs as one query (≤5000 rows)
+- **Paged full fetch** (total > page size, default 2000 rows): OFFSET paging (default; parallel batches limited by the concurrency setting, default 2 per connection) or Keyset pagination (user confirms a unique sortable key; sequential, constant cost on deep pages); above 50k rows the UI first suggests SQL aggregation / bucketing
+- **Progressive drawing**: the first page renders immediately as a preview; further pages arrive in the background and are merged into the chart about every 500 ms; cancel anytime and keep what was fetched
+- **Cache & display**: raw X/Y data is cached per page under `DBX_PLUGIN_DATA_DIR/datasets/<id>/` (`pages/NNNNNN.json` + `meta.json`); oldest datasets are evicted LRU when the cache limit (default 200 MB) is exceeded; chart files store only the config plus the current display snapshot
+- **Downsample / raw toggle**: default downsampled (line/area use a min-max envelope to keep spikes; scatter uses uniform stride sampling; default budget 3000 points per series / 20000 total); switching to raw above the raw limit (default 50000 points) asks for confirmation because it may lag, then renders all raw points; >2000 points disables animation/symbols and enables ECharts `large` for scatter; >20000 disables tooltip
+
+### Development
+
+Requires Node.js 22+, the Rust toolchain, and the `dbx-plugin` CLI (`npm install -g @dbx-app/plugin-cli`).
+
+```bash
+# install frontend dependencies
+npm --prefix web install
+
+# build the frontend (outputs to ./ui; or node web/scripts/build.mjs --watch)
+node web/scripts/build.mjs
+
+# start the local dev host (builds the Rust sidecar; serves the existing ui/)
+dbx-plugin dev --path . --port 5190
+
+# build an unsigned package for the current platform (build ui/ first)
+dbx-plugin package .
+```
+
+> **Windows note**: `dbx-plugin dev` canonicalizes the working directory to `\\?\D:\...`, which makes CMD/npm fail with `UNC paths are not supported` / `lstat 'D:'`. Therefore `[dev].ui_build` is not enabled in `dbx-plugin.toml`; build the frontend manually first, then start the dev host or package.
+
+`dbx-plugin dev` only emulates Host API 1.0: it covers the project tree, chart files, ECharts rendering, live config, test chart and autosave. It does **not** provide `connectionsApi` / `dataApi` / `schemaMetadataApi`, so data-source queries, table-to-chart prefill, the result view and AI tools must be verified in real DBX (Host API 1.4+); the UI shows graceful degradation hints when capabilities are missing.
+
+`manifest.json` declares `engines.host_api: "1"` to stay compatible with the dev host and older DBX; data-source queries probe capabilities at runtime (`capabilities.dataApi`, etc.).
+
+**UI**: icons come from a Font Awesome Free 6.5.1 subset (`web/src/styles/fa.css`; woff2 inlined as data URLs by Vite via `assetsInlineLimit`) because DBX's sandbox CSP is `font-src data: blob:` and blocks external font files; add new icons' classes and code points to `fa.css`.
+
+### Project layout
+
+```text
+.
+├── manifest.json            # runtime contract
+├── dbx-plugin.toml          # packaging / dev build config
+├── .dbx-store.json          # DBX Store listing text
+├── assets/                  # icons and other package assets
+├── ui/                      # frontend build output (vite builds to ./ui, not committed)
+├── web/                     # Svelte 5 + Vite + TypeScript + ECharts frontend source
+├── backend/                 # Rust sidecar: project/chart store, dataset cache, settings, workspace connection, MCP tools
+├── .github/workflows/       # release workflow
+└── LICENSE                  # Apache-2.0
+```
+
+### Known limitations (roadmap)
+
+- Viewport zoom down-drill (dataZoom range → sidecar raw slice; the sidecar `slice` API exists, the frontend zoom wiring does not yet)
+- Automatic 2D density heatmap for huge scatter sets (currently scatter downsampling + ECharts `large`), WebGL performance mode, CSV export
+- Keyset sort key is entered manually (no auto primary-key detection); deep OFFSET pages can be slow on very large tables — use Keyset or SQL aggregation
+- The TDengine adaptation is based on DBX source code and TDengine docs and has not been verified against a live TDengine instance; context-menu handoff, AI tool authorization and connection type names still need final confirmation in real desktop DBX
+
+### License
+
+[Apache-2.0](LICENSE)
