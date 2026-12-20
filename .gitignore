@@ -18,3 +18,29 @@
 
 # Fallback data dir used when DBX_PLUGIN_DATA_DIR is absent (dbx-plugin dev does not set it).
 /.dbx-charts-data/
+
+# Editor / OS noise
+.idea/
+.vscode/
+Thumbs.db
+Desktop.ini
+
+# Local env / secrets (never commit credentials)
+.env
+.env.*
+!.env.example
+
+# Test / coverage output
+/coverage/
+/test-results/
+/playwright-report/
+
+# Tool caches / temp
+/web/.vite/
+/.cache/
+*.tsbuildinfo
+*.tmp
+*~
+
+# Built plugin archives never belong in source control (release assets live in dist/, ignored above)
+*.dbxp
