@@ -1,0 +1,811 @@
+// Chart document helpers: constants, dataset construction and the ECharts option builder.
+// The canvas card, the "test chart" preview and the result view all share `buildOption`
+// so a preview can never drift from what the canvas renders.
+
+import type { CheckItem, ChartDoc, ChartKind, Dataset, QueryResult } from "./types";
+
+export const DEFAULT_WORKBENCH_ID = "io.github.immask-rgb.charts.workbench";
+export const RESULT_VIEW_ID = "io.github.immask-rgb.charts.result";
+export const WORKSPACE_DB_TYPE = "dbx-charts-workspace";
+
+export interface ChartTypeInfo {
+  kind: ChartKind | "radar" | "heatmap";
+  label: string;
+  desc: string;
+  coming?: boolean;
+}
+
+export const CHART_TYPES: ChartTypeInfo[] = [
+  { kind: "line", label: "折线图", desc: "趋势 / 时间序列" },
+  { kind: "scatter", label: "散点图", desc: "相关性 / 分布" },
+  { kind: "bar", label: "柱状图", desc: "类别对比" },
+  { kind: "hbar", label: "条形图", desc: "排名 / 类别对比" },
+  { kind: "area", label: "面积图", desc: "趋势与累计量" },
+  { kind: "pie", label: "饼图 / 环图", desc: "占比构成" },
+  { kind: "radar", label: "雷达图", desc: "多指标评估（后续版本）", coming: true },
+  { kind: "heatmap", label: "热力图", desc: "密度 / 二维分布（后续版本）", coming: true },
+];
+
+export const KIND_LABELS: Record<string, string> = {
+  line: "折线图",
+  scatter: "散点图",
+  bar: "柱状图",
+  hbar: "条形图",
+  area: "面积图",
+  pie: "饼图 / 环图",
+};
+
+export const PALETTES: string[][] = [
+  ["#165DFF", "#00B42A", "#FF7D00", "#F53F3F"],
+  ["#7C3AED", "#EC4899", "#F59E0B", "#06B6D4"],
+  ["#0F766E", "#14B8A6", "#F59E0B", "#EF4444"],
+  ["#1D2129", "#4E5969", "#86909C", "#C9CDD4"],
+];
+export const PALETTE_LABELS = ["蓝绿", "紫粉", "青橙", "墨色"];
+
+let idCounter = 0;
+export function uid(prefix = "id"): string {
+  idCounter += 1;
+  return `${prefix}-${Date.now().toString(36)}-${idCounter}`;
+}
+
+export function nowHM(): string {
+  const d = new Date();
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+export function kindLabel(kind: string): string {
+  return KIND_LABELS[kind] || kind;
+}
+
+/** Font Awesome icon class for a chart kind (matches the prototype's tree icons). */
+export function kindIcon(kind: string | undefined): string {
+  switch (kind) {
+    case "scatter":
+      return "fa-solid fa-braille";
+    case "bar":
+    case "hbar":
+      return "fa-solid fa-chart-simple";
+    case "pie":
+      return "fa-solid fa-chart-pie";
+    case "area":
+    case "line":
+    default:
+      return "fa-solid fa-chart-line";
+  }
+}
+
+export function defaultChartDoc(kind: ChartKind, name: string): ChartDoc {
+  return {
+    schemaVersion: 1,
+    id: "",
+    name,
+    kind,
+    title: name,
+    legend: true,
+    anim: true,
+    palette: 0,
+    dual: false,
+    yLog: false,
+    grid: true,
+    xName: "X",
+    yName: "Y",
+    datasets: [],
+  };
+}
+
+export function emptyDataset(partial: Partial<Dataset> = {}): Dataset {
+  return {
+    id: partial.id ?? uid("ds"),
+    name: partial.name ?? "数据集",
+    connectionId: partial.connectionId ?? null,
+    conn: partial.conn ?? "未选择连接",
+    connKey: partial.connKey ?? "other",
+    database: partial.database ?? null,
+    schema: partial.schema ?? null,
+    mode: partial.mode ?? "sql",
+    table: partial.table ?? "",
+    sql: partial.sql ?? "",
+    columns: partial.columns ?? [],
+    xField: partial.xField ?? "",
+    yField: partial.yField ?? "",
+    rows: partial.rows ?? 0,
+    fetchedAt: partial.fetchedAt ?? "",
+    truncated: partial.truncated ?? false,
+    maxRows: partial.maxRows ?? 5000,
+    xValues: partial.xValues ?? [],
+    values: partial.values ?? [],
+    error: partial.error,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Types, numbers and field guessing
+// ---------------------------------------------------------------------------
+
+export function toNumber(v: unknown): number | null {
+  if (typeof v === "number") return Number.isFinite(v) ? v : null;
+  if (typeof v === "bigint") return Number(v);
+  if (typeof v === "string") {
+    const t = v.trim();
+    if (!t) return null;
+    const n = Number(t);
+    return Number.isFinite(n) ? n : null;
+  }
+  if (typeof v === "boolean") return v ? 1 : 0;
+  return null;
+}
+
+export function isNumericType(dataType: string | undefined | null): boolean {
+  if (!dataType) return false;
+  return /(^|[^a-z])(int|integer|bigint|smallint|tinyint|mediumint|int2|int4|int8|serial|bigserial|smallserial|numeric|decimal|number|real|float|float4|float8|double|money|long|short)([^a-z]|$)/i.test(
+    dataType,
+  );
+}
+
+export function connKeyOf(dbType: string | undefined | null): string {
+  const t = String(dbType || "").toLowerCase();
+  if (/mysql|maria|tidb|oceanbase|doris|starrocks|goldendb|clickhouse/.test(t)) return "mysql";
+  if (/postgres|pg/.test(t)) return "pg";
+  if (/sqlite/.test(t)) return "sqlite";
+  return "other";
+}
+
+/** Pick default X (category/text) and Y (numeric) columns. */
+export function guessFields(columns: string[], rows: unknown[][], numericHints?: (boolean | undefined)[]): { xField: string; yField: string } {
+  const n = columns.length;
+  if (!n) return { xField: "", yField: "" };
+  const isNum = (i: number): boolean => {
+    const hint = numericHints?.[i];
+    if (hint !== undefined) return hint;
+    return rows.some((r) => toNumber(Array.isArray(r) ? r[i] : null) !== null);
+  };
+  const numeric = columns.map((_, i) => isNum(i));
+  if (numeric.every(Boolean)) {
+    return { xField: columns[0], yField: columns[1] ?? columns[0] };
+  }
+  const xIdx = Math.max(0, numeric.findIndex((v) => !v));
+  // Prefer a numeric column to the right of X (avoids picking a leading `id` column as Y).
+  let yIdx = numeric.findIndex((v, i) => v && i !== xIdx && i > xIdx);
+  if (yIdx < 0) yIdx = numeric.findIndex((v, i) => v && i !== xIdx);
+  if (yIdx < 0) yIdx = columns.findIndex((_, i) => i !== xIdx);
+  if (yIdx < 0) yIdx = xIdx;
+  return { xField: columns[xIdx], yField: columns[yIdx] };
+}
+
+export interface ConnLite {
+  id: string;
+  name: string;
+  dbType: string;
+  database?: string | null;
+  schema?: string | null;
+}
+
+/** Convert a `host.data:read` result into a chart dataset, preserving field mapping where possible. */
+export function datasetFromQuery(
+  conn: ConnLite,
+  name: string,
+  mode: "sql" | "table",
+  table: string,
+  sql: string,
+  result: QueryResult,
+  prev?: Dataset,
+): Dataset {
+  const rawColumns: any[] = Array.isArray(result?.columns) ? result.columns : [];
+  const columns: string[] = rawColumns.map((c) => (typeof c === "string" ? c : String(c?.name ?? ""))).filter(Boolean);
+  const typeHints: (boolean | undefined)[] = rawColumns.map((c) => (typeof c === "string" ? undefined : isNumericType(c?.dataType)));
+  const rows: unknown[][] = Array.isArray(result?.rows) ? result.rows : [];
+  const guessed = guessFields(columns, rows, typeHints);
+  const xField = prev && columns.includes(prev.xField) ? prev.xField : guessed.xField;
+  const yField = prev && columns.includes(prev.yField) ? prev.yField : guessed.yField;
+  const xi = columns.indexOf(xField);
+  const yi = columns.indexOf(yField);
+  const xValues = rows.map((r) => {
+    if (xi < 0 || !Array.isArray(r)) return null;
+    const v = r[xi];
+    if (v === null || v === undefined) return null;
+    return typeof v === "object" ? JSON.stringify(v) : (v as string | number);
+  });
+  const values = rows.map((r) => (yi >= 0 && Array.isArray(r) ? toNumber(r[yi]) : null));
+  return {
+    id: prev?.id ?? uid("ds"),
+    name: prev?.name || name,
+    connectionId: conn.id,
+    conn: `${conn.dbType || "DB"} · ${conn.name}`,
+    connKey: connKeyOf(conn.dbType),
+    database: prev?.database ?? conn.database ?? null,
+    schema: prev?.schema ?? conn.schema ?? null,
+    mode,
+    table,
+    sql,
+    columns,
+    xField,
+    yField,
+    rows: rows.length,
+    fetchedAt: nowHM(),
+    truncated: Boolean(result?.truncated),
+    maxRows: prev?.maxRows ?? 5000,
+    xValues,
+    values,
+    error: undefined,
+  };
+}
+
+/** First SQL keyword, skipping leading whitespace and comments. */
+export function firstSqlKeyword(sql: string): string {
+  let s = String(sql || "");
+  for (;;) {
+    s = s.replace(/^\s+/, "");
+    if (s.startsWith("--")) {
+      const i = s.indexOf("\n");
+      s = i < 0 ? "" : s.slice(i + 1);
+      continue;
+    }
+    if (s.startsWith("/*")) {
+      const i = s.indexOf("*/");
+      s = i < 0 ? "" : s.slice(i + 2);
+      continue;
+    }
+    break;
+  }
+  const m = s.match(/^([A-Za-z]+)/);
+  return m ? m[1].toUpperCase() : "";
+}
+
+/**
+ * Client-side first-word guard used before calling `host.data:read`.
+ * The authoritative read-only gate is DBX's host SQL risk classifier (writes, DDL,
+ * locking reads, multiple statements and USE are rejected there); this guard only
+ * stops obviously non-read statements early and is not a security boundary.
+ */
+export function isLikelyReadOnlySql(sql: string): boolean {
+  return ["SELECT", "WITH", "SHOW", "DESCRIBE", "DESC", "EXPLAIN", "PRAGMA", "VALUES"].includes(firstSqlKeyword(sql));
+}
+
+function quoteIdent(dbType: string, name: string): string {
+  const t = dbType.toLowerCase();
+  if (/mysql|maria|tidb|oceanbase|doris|starrocks|goldendb|clickhouse|tdengine|taos/.test(t)) return "`" + name.replace(/`/g, "``") + "`";
+  if (/sqlserver|mssql/.test(t)) return "[" + name.replace(/]/g, "]]") + "]";
+  return '"' + name.replace(/"/g, '""') + '"';
+}
+
+/** Quoted, qualified table reference (database/schema prefixes depend on the dialect). */
+export function qualifiedTableName(
+  conn: { dbType?: string; database?: string | null; schema?: string | null },
+  ds: { table?: string; database?: string | null; schema?: string | null },
+): string {
+  const dbType = String(conn.dbType || "");
+  const table = String(ds.table || "").trim();
+  if (!table) return "";
+  const t = dbType.toLowerCase();
+  const q = (s: string) => quoteIdent(dbType, s);
+  if (/sqlite/.test(t)) return q(table);
+  if (/mysql|maria|tidb|oceanbase|doris|starrocks|goldendb|clickhouse|tdengine|taos/.test(t)) {
+    const db = ds.database || conn.database || "";
+    return `${db ? q(db) + "." : ""}${q(table)}`;
+  }
+  if (/sqlserver|mssql/.test(t)) {
+    const parts = [ds.database || conn.database || "", ds.schema || conn.schema || "", table].filter(Boolean);
+    return parts.map(q).join(".");
+  }
+  const schema = ds.schema || conn.schema || "";
+  return `${schema ? q(schema) + "." : ""}${q(table)}`;
+}
+
+/** Build a simple read-only SELECT for table-mode datasets. Row count is bounded by host `maxRows`. */
+export function buildTableSql(conn: { dbType?: string; database?: string | null; schema?: string | null }, ds: { table?: string; database?: string | null; schema?: string | null }): string {
+  const qualified = qualifiedTableName(conn, ds);
+  return qualified ? `SELECT * FROM ${qualified}` : "";
+}
+
+/** Zero-row SELECT used to discover column names when `host.schema:read` metadata is unavailable. */
+export function zeroRowSql(conn: { dbType?: string; database?: string | null; schema?: string | null }, ds: { table?: string; database?: string | null; schema?: string | null }): string {
+  const qualified = qualifiedTableName(conn, ds);
+  return qualified ? `SELECT * FROM ${qualified} WHERE 1=0` : "";
+}
+
+/**
+ * Read-only metadata query that lists tables/views of the selected connection (and optional
+ * database/schema). It goes through `host.data:read`, so the DBX read-only gate and the
+ * per-connection user consent still apply.
+ */
+export function listTablesSql(
+  conn: { dbType?: string; database?: string | null; schema?: string | null },
+  database?: string | null,
+  schema?: string | null,
+): string {
+  const t = String(conn.dbType || "").toLowerCase();
+  const esc = (v: string) => v.replace(/'/g, "''");
+  const db = String(database ?? conn.database ?? "").trim();
+  const sch = String(schema ?? conn.schema ?? "").trim();
+  if (/sqlite/.test(t)) {
+    return "SELECT name AS table_name FROM sqlite_master WHERE type IN ('table','view') AND name NOT LIKE 'sqlite_%' ORDER BY name";
+  }
+  if (/mysql|maria|tidb|oceanbase|doris|starrocks|goldendb/.test(t)) {
+    return `SELECT TABLE_NAME AS table_name FROM information_schema.TABLES WHERE TABLE_SCHEMA = ${db ? `'${esc(db)}'` : "DATABASE()"} AND TABLE_TYPE IN ('BASE TABLE','VIEW') ORDER BY TABLE_NAME`;
+  }
+  if (/postgres|kingbase|opengauss/.test(t)) {
+    return `SELECT table_name FROM information_schema.tables WHERE table_schema = ${sch ? `'${esc(sch)}'` : "current_schema()"} AND table_type IN ('BASE TABLE','VIEW') ORDER BY table_name`;
+  }
+  if (/sqlserver|mssql/.test(t)) {
+    return `SELECT TABLE_NAME AS table_name FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = ${sch ? `'${esc(sch)}'` : "SCHEMA_NAME()"} AND TABLE_TYPE IN ('BASE TABLE','VIEW') ORDER BY TABLE_NAME`;
+  }
+  if (/oracle|dameng/.test(t)) {
+    return "SELECT table_name FROM user_tables ORDER BY table_name";
+  }
+  if (/clickhouse/.test(t)) {
+    return `SELECT name AS table_name FROM system.tables WHERE database = ${db ? `'${esc(db)}'` : "currentDatabase()"} ORDER BY name`;
+  }
+  if (/tdengine|taos/.test(t)) {
+    return db
+      ? `SELECT table_name FROM information_schema.ins_tables WHERE db_name = '${esc(db)}' ORDER BY table_name`
+      : "SELECT table_name FROM information_schema.ins_tables ORDER BY table_name";
+  }
+  return "SELECT table_name FROM information_schema.tables ORDER BY table_name";
+}
+
+// ---------------------------------------------------------------------------
+// Paged fetch SQL (count / offset / keyset pagination), all read-only
+// ---------------------------------------------------------------------------
+
+export interface PagedSqlOptions {
+  strategy: "offset" | "keyset";
+  pageSize: number;
+  offset: number;
+  sortKey?: string;
+  lastKey?: unknown;
+}
+
+function cleanSqlText(sql: string | undefined | null): string {
+  return String(sql || "").trim().replace(/;+\s*$/, "").trim();
+}
+
+/** SQL literal for a cursor value coming back from a query result. */
+function sqlLiteral(value: unknown): string {
+  if (value === null || value === undefined) return "NULL";
+  if (typeof value === "number") return Number.isFinite(value) ? String(value) : "NULL";
+  if (typeof value === "boolean") return value ? "1" : "0";
+  if (typeof value === "object") return `'${JSON.stringify(value).replace(/'/g, "''")}'`;
+  return `'${String(value).replace(/'/g, "''")}'`;
+}
+
+/** COUNT(*) over the same base query (table mode or the user's read-only SQL). */
+export function countSql(conn: { dbType?: string }, ds: { mode?: string; table?: string; sql?: string; database?: string | null; schema?: string | null }): string {
+  if (ds.mode === "table") {
+    const q = qualifiedTableName(conn, ds);
+    return q ? `SELECT COUNT(*) AS total FROM ${q}` : "";
+  }
+  const base = cleanSqlText(ds.sql);
+  return base ? `SELECT COUNT(*) AS total FROM (${base}) __dbx_charts_src` : "";
+}
+
+/** Parse the total from a COUNT(*) result (first row, first column). */
+export function parseCount(result: { columns?: unknown[]; rows?: unknown[][] } | null | undefined): number | null {
+  const cell = result && Array.isArray(result.rows) && Array.isArray(result.rows[0]) ? result.rows[0][0] : null;
+  const n = toNumber(cell);
+  return n === null ? null : Math.max(0, Math.floor(n));
+}
+
+function pagedSubquery(base: string, dbType: string): string {
+  const t = dbType.toLowerCase();
+  if (/oracle/.test(t) && !/sqlserver|mssql/.test(t)) return `(${base}) __dbx_src`;
+  return `(${base}) AS __dbx_src`;
+}
+
+/**
+ * Build the SQL for one page of a paged fetch.
+ * - offset: LIMIT/OFFSET (dialect aware; TDengine uses `LIMIT offset, rows`)
+ * - keyset: `WHERE <sortKey> > <lastKey> ORDER BY <sortKey> LIMIT n` (stable across pages;
+ *   requires a unique, sortable column confirmed by the user)
+ * Only read-only SELECT statements are produced.
+ */
+export function buildPagedSql(
+  conn: { dbType?: string; database?: string | null; schema?: string | null },
+  ds: { mode?: string; table?: string; sql?: string; database?: string | null; schema?: string | null },
+  opts: PagedSqlOptions,
+): string {
+  const dbType = String(conn.dbType || "");
+  const t = dbType.toLowerCase();
+  const limit = Math.min(5000, Math.max(1, Math.round(opts.pageSize || 2000)));
+  const offset = Math.max(0, Math.floor(opts.offset || 0));
+  const isSqlServer = /sqlserver|mssql/.test(t);
+  const isOracle = /oracle/.test(t);
+  const isTdengine = /tdengine|taos/.test(t);
+  const base = ds.mode === "table" ? buildTableSql(conn, ds) : cleanSqlText(ds.sql);
+  if (!base) throw new Error(ds.mode === "table" ? "请填写表名" : "请填写只读 SQL");
+
+  const tailOffset = (off: number) => {
+    if (isSqlServer || isOracle) return `OFFSET ${off} ROWS FETCH NEXT ${limit} ROWS ONLY`;
+    if (isTdengine) return `LIMIT ${off}, ${limit}`;
+    return `LIMIT ${limit} OFFSET ${off}`;
+  };
+
+  if (opts.strategy === "keyset" && opts.sortKey) {
+    const key = quoteIdent(dbType, opts.sortKey);
+    const hasLast = opts.lastKey !== null && opts.lastKey !== undefined && opts.lastKey !== "";
+    const where = hasLast ? ` WHERE ${key} > ${sqlLiteral(opts.lastKey)}` : "";
+    if (ds.mode === "table") {
+      return `${base}${where} ORDER BY ${key} ASC ${tailOffset(0)}`;
+    }
+    const src = pagedSubquery(base, dbType);
+    return `SELECT * FROM ${src}${where} ORDER BY ${key} ASC ${tailOffset(0)}`;
+  }
+
+  // OFFSET paging
+  if (ds.mode === "table") {
+    // SQL Server OFFSET/FETCH requires ORDER BY.
+    if (isSqlServer) return `${base} ORDER BY (SELECT NULL) ${tailOffset(offset)}`;
+    return `${base} ${tailOffset(offset)}`;
+  }
+  if (isSqlServer) {
+    const hasOrderBy = /\border\s+by\b/i.test(base);
+    return `${base} ${hasOrderBy ? "" : "ORDER BY (SELECT NULL) "}${tailOffset(offset)}`;
+  }
+  if (isOracle || isTdengine) return `${base} ${tailOffset(offset)}`;
+  return `${base} LIMIT ${limit} OFFSET ${offset}`;
+}
+
+/** Column-name query for engines where neither host metadata nor a zero-row SELECT is available. */
+export function listColumnsSql(
+  conn: { dbType?: string },
+  table: string,
+  database?: string | null,
+): string {
+  const t = String(conn.dbType || "").toLowerCase();
+  if (/tdengine|taos/.test(t)) {
+    const esc = (v: string) => v.replace(/'/g, "''");
+    const where = database ? `db_name = '${esc(database)}' AND ` : "";
+    return `SELECT col_name, col_type FROM information_schema.ins_columns WHERE ${where}table_name = '${esc(table)}' ORDER BY col_id`;
+  }
+  return "";
+}
+
+/**
+ * Read-only metadata query listing databases (or "schemas" for engines where the two are
+ * the same, e.g. MySQL / ClickHouse) of a connection. Returns "" when the engine has no
+ * database layer (SQLite).
+ */
+export function listDatabasesSql(conn: { dbType?: string }): string {
+  const t = String(conn.dbType || "").toLowerCase();
+  if (/sqlite/.test(t)) return "";
+  if (/mysql|maria|tidb|oceanbase|doris|starrocks|goldendb/.test(t)) return "SELECT SCHEMA_NAME AS name FROM information_schema.SCHEMATA ORDER BY SCHEMA_NAME";
+  if (/postgres|kingbase|opengauss/.test(t)) return "SELECT datname AS name FROM pg_database WHERE datallowconn = true ORDER BY datname";
+  if (/sqlserver|mssql/.test(t)) return "SELECT name FROM sys.databases ORDER BY name";
+  if (/oracle/.test(t)) return "SELECT username AS name FROM all_users ORDER BY username";
+  if (/dameng/.test(t)) return "SELECT DISTINCT OWNER AS name FROM all_tables ORDER BY OWNER";
+  if (/clickhouse/.test(t)) return "SELECT name FROM system.databases ORDER BY name";
+  if (/tdengine|taos/.test(t)) return "SELECT name FROM information_schema.ins_databases ORDER BY name";
+  return "SELECT schema_name AS name FROM information_schema.schemata ORDER BY schema_name";
+}
+
+/**
+ * Read-only metadata query listing schemas of the current database. Returns "" for engines
+ * where schema == database (MySQL / ClickHouse) or that have no schemas (SQLite).
+ */
+export function listSchemasSql(conn: { dbType?: string }): string {
+  const t = String(conn.dbType || "").toLowerCase();
+  if (/sqlite|mysql|maria|tidb|oceanbase|doris|starrocks|goldendb|clickhouse|tdengine|taos/.test(t)) return "";
+  if (/postgres|kingbase|opengauss/.test(t)) return "SELECT schema_name AS name FROM information_schema.schemata WHERE schema_name NOT LIKE 'pg_%' AND schema_name <> 'information_schema' ORDER BY schema_name";
+  if (/sqlserver|mssql/.test(t)) return "SELECT name FROM sys.schemas WHERE name NOT IN ('guest','INFORMATION_SCHEMA','sys') AND name NOT LIKE 'db_%' ORDER BY name";
+  if (/oracle/.test(t)) return "SELECT username AS name FROM all_users ORDER BY username";
+  if (/dameng/.test(t)) return "SELECT DISTINCT OWNER AS name FROM all_tables ORDER BY OWNER";
+  return "SELECT schema_name AS name FROM information_schema.schemata ORDER BY schema_name";
+}
+
+// ---------------------------------------------------------------------------
+// ECharts option builder
+// ---------------------------------------------------------------------------
+
+const AXIS_TEXT = "#86909C";
+const AXIS_LINE = "#E0E3E8";
+const SPLIT_LINE = "#EEF0F4";
+
+function categoryKey(x: unknown): string {
+  return x === null || x === undefined ? "" : String(x);
+}
+
+export function categoriesOf(datasets: Dataset[]): (string | number)[] {
+  const seen = new Map<string, string | number>();
+  for (const ds of datasets) {
+    const xs = Array.isArray(ds.xValues) ? ds.xValues : [];
+    for (const x of xs) {
+      const k = categoryKey(x);
+      if (!seen.has(k)) seen.set(k, x === null || x === undefined ? "" : x);
+    }
+  }
+  return [...seen.values()];
+}
+
+function alignedData(ds: Dataset, categories: (string | number)[]): (number | null)[] {
+  const map = new Map<string, number | null>();
+  const xs = Array.isArray(ds.xValues) ? ds.xValues : [];
+  const vs = Array.isArray(ds.values) ? ds.values : [];
+  for (let i = 0; i < xs.length; i++) {
+    map.set(categoryKey(xs[i]), toNumber(vs[i]));
+  }
+  return categories.map((c) => map.get(categoryKey(c)) ?? null);
+}
+
+function tooltipBase(trigger: "axis" | "item") {
+  return {
+    trigger,
+    confine: true,
+    backgroundColor: "rgba(255,255,255,.97)",
+    borderColor: "#E5E6EB",
+    borderWidth: 1,
+    textStyle: { color: "#1D2129", fontSize: 12 },
+    axisPointer: trigger === "axis" ? { type: "line", lineStyle: { color: "#C9CDD4" } } : undefined,
+  };
+}
+
+function legendBase(doc: ChartDoc) {
+  return {
+    show: doc.legend !== false,
+    top: 2,
+    left: 52,
+    itemWidth: 14,
+    itemHeight: 8,
+    itemGap: 14,
+    icon: "roundRect",
+    textStyle: { color: "#4E5969", fontSize: 11 },
+    data: doc.datasets.map((d) => d.name),
+  };
+}
+
+/** Build the full ECharts option for a chart document. */
+export function buildOption(doc: ChartDoc): any {
+  const colors = PALETTES[Math.abs(doc.palette | 0) % PALETTES.length] || PALETTES[0];
+  const animation = doc.anim !== false;
+  const grid = doc.grid !== false;
+  // Large-data rendering switches: no animation above 2000 points, no hover/tooltip above 20000.
+  const maxPoints = (doc.datasets || []).reduce((m, d) => Math.max(m, d.values?.length || 0), 0);
+  const bigData = maxPoints > 2000;
+  const hugeData = maxPoints > 20000;
+
+  if (doc.kind === "pie") {
+    const ds = doc.datasets[0];
+    const data = ds
+      ? (ds.xValues || []).map((x, i) => ({ name: x === null || x === undefined ? "" : String(x), value: toNumber(ds.values?.[i]) ?? 0 }))
+      : [];
+    return {
+      color: colors,
+      animation: bigData ? false : animation,
+      tooltip: hugeData ? { show: false } : tooltipBase("item"),
+      legend: {
+        show: doc.legend !== false,
+        top: 2,
+        left: 52,
+        itemWidth: 14,
+        itemHeight: 8,
+        icon: "roundRect",
+        textStyle: { color: "#4E5969", fontSize: 11 },
+      },
+      series: ds
+        ? [
+            {
+              name: ds.name,
+              type: "pie",
+              radius: ["38%", "66%"],
+              center: ["50%", "56%"],
+              avoidLabelOverlap: true,
+              itemStyle: { borderColor: "#fff", borderWidth: 1, borderRadius: 4 },
+              label: { color: "#4E5969", fontSize: 11, formatter: "{b}: {d}%" },
+              data,
+            },
+          ]
+        : [],
+    };
+  }
+
+  const categories = categoriesOf(doc.datasets);
+  const dualActive = doc.dual && doc.datasets.length > 1;
+  const base: any = {
+    color: colors,
+    animation: bigData ? false : animation,
+    tooltip: hugeData ? { show: false } : tooltipBase(doc.kind === "scatter" ? "item" : "axis"),
+    legend: legendBase(doc),
+    grid: {
+      left: 56,
+      right: dualActive && doc.kind !== "hbar" ? 58 : 24,
+      top: 44,
+      bottom: 50,
+      containLabel: false,
+    },
+  };
+
+  const valueAxis = (extra: any = {}) => ({
+    type: doc.yLog ? "log" : "value",
+    name: doc.yName,
+    nameLocation: "middle",
+    nameGap: 38,
+    nameTextStyle: { color: AXIS_TEXT, fontSize: 11 },
+    axisLine: { show: false, lineStyle: { color: AXIS_LINE } },
+    axisTick: { show: false },
+    axisLabel: { color: AXIS_TEXT, fontSize: 10 },
+    splitLine: { show: grid, lineStyle: { color: SPLIT_LINE } },
+    ...extra,
+  });
+
+  const categoryAxis = (extra: any = {}) => ({
+    type: "category",
+    data: categories,
+    name: doc.xName,
+    nameLocation: "middle",
+    nameGap: 28,
+    nameTextStyle: { color: AXIS_TEXT, fontSize: 11 },
+    axisTick: { show: false },
+    axisLine: { lineStyle: { color: AXIS_LINE } },
+    axisLabel: { color: AXIS_TEXT, fontSize: 10, hideOverlap: true },
+    ...extra,
+  });
+
+  if (doc.kind === "scatter") {
+    const series = doc.datasets.map((ds, i) => {
+      const data = (ds.xValues || [])
+        .map((x, idx) => [toNumber(x), toNumber(ds.values?.[idx])])
+        .filter((p) => p[0] !== null && p[1] !== null);
+      // ECharts' optimized large-scatter path keeps 10k+ raw points interactive.
+      const many = data.length > 2000;
+      return {
+        name: ds.name,
+        type: "scatter",
+        symbolSize: many ? 5 : 8,
+        large: many,
+        largeThreshold: 2000,
+        progressive: 400,
+        progressiveThreshold: 3000,
+        emphasis: many ? { disabled: true } : undefined,
+        itemStyle: { opacity: 0.85 },
+        yAxisIndex: dualActive && i === 1 ? 1 : 0,
+        data,
+      };
+    });
+    const xAxis = valueAxis({ name: doc.xName, nameGap: 28, splitLine: { show: grid, lineStyle: { color: SPLIT_LINE } } });
+    const yAxis: any[] = [valueAxis()];
+    if (dualActive) {
+      yAxis.push(
+        valueAxis({
+          position: "right",
+          name: doc.datasets[1].yField || "",
+          splitLine: { show: false },
+        }),
+      );
+    }
+    return { ...base, xAxis, yAxis, series };
+  }
+
+  if (doc.kind === "hbar") {
+    const series = doc.datasets.map((ds) => ({
+      name: ds.name,
+      type: "bar",
+      barMaxWidth: 30,
+      itemStyle: { borderRadius: [0, 4, 4, 0] },
+      data: alignedData(ds, categories),
+    }));
+    return {
+      ...base,
+      xAxis: valueAxis({ name: doc.yName }),
+      yAxis: [categoryAxis({ name: doc.xName, nameGap: 48, inverse: true })],
+      series,
+    };
+  }
+
+  // line / area / bar (vertical)
+  const series = doc.datasets.map((ds, i) => {
+    const data = alignedData(ds, categories);
+    if (doc.kind === "bar") {
+      return {
+        name: ds.name,
+        type: "bar",
+        barMaxWidth: 30,
+        progressive: 400,
+        progressiveThreshold: 3000,
+        emphasis: bigData ? { disabled: true } : undefined,
+        itemStyle: { borderRadius: [4, 4, 0, 0] },
+        yAxisIndex: dualActive && i === 1 ? 1 : 0,
+        data,
+      };
+    }
+    return {
+      name: ds.name,
+      type: "line",
+      smooth: false,
+      showSymbol: !bigData && data.length <= 40,
+      symbol: bigData ? "none" : "circle",
+      symbolSize: 6,
+      lineStyle: { width: bigData ? 1.4 : 2.2 },
+      areaStyle: doc.kind === "area" ? { opacity: 0.16 } : undefined,
+      connectNulls: false,
+      progressive: 800,
+      progressiveThreshold: 5000,
+      emphasis: bigData ? { disabled: true } : undefined,
+      yAxisIndex: dualActive && i === 1 ? 1 : 0,
+      data,
+    };
+  });
+  const yAxis: any[] = [valueAxis()];
+  if (dualActive) {
+    yAxis.push(
+      valueAxis({
+        position: "right",
+        name: doc.datasets[1].yField || "",
+        splitLine: { show: false },
+      }),
+    );
+  }
+  return { ...base, xAxis: categoryAxis(), yAxis, series };
+}
+
+// ---------------------------------------------------------------------------
+// Configuration checks (used by "测试图表")
+// ---------------------------------------------------------------------------
+
+/** Validate the current configuration and describe what the test render will look like. */
+export function validateChart(doc: ChartDoc): CheckItem[] {
+  const checks: CheckItem[] = [];
+  const ok = (text: string) => checks.push({ level: "ok", icon: "✓", text });
+  const warn = (text: string) => checks.push({ level: "warn", icon: "!", text });
+  const err = (text: string) => checks.push({ level: "err", icon: "✗", text });
+  const info = (text: string) => checks.push({ level: "info", icon: "·", text });
+
+  const datasets = doc.datasets || [];
+  if (!datasets.length) {
+    err("没有可用的数据源：请先在「数据源」中添加连接与数据集并取数");
+  } else {
+    const rows = datasets.reduce((n, d) => n + (d.rows || 0), 0);
+    const connKeys = new Set(datasets.map((d) => d.conn || ""));
+    ok(`数据源：${datasets.length} 个数据集，共 ${rows} 行${connKeys.size > 1 ? `，来自 ${connKeys.size} 个连接（并列）` : ""}`);
+    let badMap = 0;
+    datasets.forEach((d) => {
+      const bad: string[] = [];
+      if (!d.columns || !d.columns.length) {
+        badMap++;
+        err(`数据集「${d.name}」还没有列信息：请点击「刷新」取数`);
+        return;
+      }
+      if (!d.columns.includes(d.xField)) bad.push(`X 字段「${d.xField || "未选择"}」`);
+      if (!d.columns.includes(d.yField)) bad.push(`Y 字段「${d.yField || "未选择"}」`);
+      if (bad.length) {
+        badMap++;
+        err(`数据集「${d.name}」字段映射无效：${bad.join("、")} 不在结果列中`);
+      }
+    });
+    if (!badMap) ok(`字段映射：所有数据集的 X / Y 字段都在结果列中`);
+
+    const yVals = datasets.flatMap((d) => (d.values || []).map(toNumber)).filter((v): v is number => v !== null);
+    const nullPoints = datasets.reduce((n, d) => n + (d.values || []).filter((v) => toNumber(v) === null).length, 0);
+    if (!yVals.length) err("Y 字段没有可绘制的数值：请检查字段映射或取数结果");
+    else if (nullPoints > 0) warn(`有 ${nullPoints} 个 Y 值为空或非数值，会在图上显示为空点`);
+    else ok("Y 值：全部可转换为数值");
+
+    if (doc.kind === "scatter") {
+      const badX = datasets.some((d) => (d.xValues || []).some((x) => x !== null && x !== undefined && toNumber(x) === null));
+      if (badX) err("散点图的 X 字段必须是数值：它同时作为 X 坐标，类别型 X 请改用折线图 / 柱状图");
+      else ok("图表类型：散点图（X / Y 均按数值坐标映射）");
+    } else if (doc.kind === "pie") {
+      if (datasets.length > 1) warn("饼图只使用第一个数据集，其余数据集不会出现在图中");
+      ok("图表类型：饼图 / 环图（用第一列类别做名称、Y 列做数值）");
+    } else {
+      ok(`图表类型：${kindLabel(doc.kind)} · ${datasets.length} 个系列`);
+    }
+  }
+
+  if (yValsOf(doc).some((v) => v <= 0) && doc.yLog) {
+    err("Y 轴对数刻度：数据中存在 ≤ 0 的值，无法映射到对数轴");
+  } else if (yValsOf(doc).length) {
+    info(`轴刻度：Y 轴${doc.yLog ? "对数" : "线性"}，${doc.grid !== false ? "显示" : "隐藏"}网格线，X 轴映射 ${datasets[0]?.xField || "--"}`);
+  }
+
+  if (doc.dual) {
+    if (doc.kind === "pie" || doc.kind === "hbar") warn("当前图表类型不使用右侧 Y 轴（双 Y 轴仅在折线 / 面积 / 柱状 / 散点生效）");
+    else if (datasets.length < 2) warn(`已启用右侧 Y 轴，但当前只有 ${datasets.length} 个系列，第二条系列不存在`);
+    else info(`双 Y 轴：第 2 个系列「${datasets[1].name}」映射到右轴`);
+  }
+
+  info(`图例：${doc.legend !== false ? "显示" : "隐藏"} · 配色：${PALETTE_LABELS[doc.palette] || PALETTE_LABELS[0]} · ${doc.anim !== false ? "开启动画" : "关闭动画"}`);
+  return checks;
+}
+
+function yValsOf(doc: ChartDoc): number[] {
+  return (doc.datasets || []).flatMap((d) => (d.values || []).map(toNumber)).filter((v): v is number => v !== null);
+}

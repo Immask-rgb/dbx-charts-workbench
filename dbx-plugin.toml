@@ -1,0 +1,17 @@
+schema_version = 1
+
+[backend]
+language = "rust"
+directory = "backend"
+binary = "dbx-charts-backend"
+
+[package]
+include = ["assets", "ui"]
+
+# NOTE: On Windows, `dbx-plugin dev` runs [dev] commands inside a verbatim path
+# (\\?\D:\...) where cmd.exe / Node cannot resolve the working directory. The UI
+# build is therefore run manually (or with `node web/scripts/build.mjs --watch`)
+# before `dbx-plugin dev` / `dbx-plugin package`; the CLI loads the existing ui/.
+# [dev]
+# ui_build = ["node", "web/scripts/build.mjs"]
+# ui_watch = ["node", "web/scripts/build.mjs", "--watch"]

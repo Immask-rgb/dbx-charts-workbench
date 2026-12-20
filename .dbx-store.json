@@ -1,0 +1,17 @@
+{
+  "name": "DBX Charts",
+  "description": "基于 ECharts 的数据可视化工作台：项目树、多图表、实时配置、多数据源并列、测试图表与 AI 生成。",
+  "icon": "assets/plugin.svg",
+  "license": "Apache-2.0",
+  "releaseNotes": "Initial release.",
+  "localizations": {
+    "zh-CN": {
+      "name": "DBX Charts",
+      "description": "基于 ECharts 的数据可视化工作台：项目树、多图表、实时配置、多数据源并列、测试图表与 AI 生成。"
+    },
+    "en": {
+      "name": "DBX Charts",
+      "description": "ECharts visualization workbench with project tree, multi-chart canvas, live configuration, multi-datasource datasets, test chart and AI generation."
+    }
+  }
+}

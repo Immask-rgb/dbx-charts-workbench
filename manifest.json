@@ -1,0 +1,190 @@
+{
+  "$schema": "https://raw.githubusercontent.com/t8y2/dbx/main/plugins/manifest.schema.json",
+  "manifest_version": 1,
+  "id": "io.github.immask-rgb.charts",
+  "name": "DBX Charts",
+  "version": "0.1.0",
+  "publisher": "immask-rgb",
+  "description": "基于 ECharts 的数据可视化工作台：项目树、多图表、实时配置、多数据源并列、测试图表与 AI 生成。",
+  "icon": "assets/plugin.svg",
+  "engines": { "dbx": ">=0.5.68", "host_api": "1" },
+  "permissions": [
+    "host.workbench",
+    "host.connections:read",
+    "host.data:read",
+    "host.schema:read",
+    "host.events",
+    "host.ai"
+  ],
+  "entrypoints": {
+    "ui": { "root": "ui", "entry": "ui/index.html" },
+    "backend": {
+      "protocol_versions": [1],
+      "transport": "stdio-jsonl",
+      "executable": "bin/dbx-charts-backend"
+    }
+  },
+  "contributions": [
+    {
+      "type": "workbench",
+      "id": "io.github.immask-rgb.charts.workbench",
+      "label": "图表工作台",
+      "description": "图表项目工作台：项目树、画布、配置面板与测试图表。",
+      "icon": "assets/plugin.svg",
+      "ai": {
+        "recommendations": [
+          {
+            "id": "create-line-chart",
+            "label": "用当前数据生成折线图",
+            "prompt": "请读取我当前打开的数据库表的数据，调用图表插件工具（chart_get_guide 了解规范，chart_upsert 写入）在工作区生成一张折线图，并告诉我生成到了哪个项目和图表。",
+            "order": 10
+          },
+          {
+            "id": "explain-chart-data",
+            "label": "分析当前图表的趋势",
+            "prompt": "请读取图表工作区里最近的图表配置与数据，分析趋势和异常点，并给出可以调整的图表配置建议。",
+            "order": 20
+          }
+        ]
+      }
+    },
+    {
+      "type": "result-view",
+      "id": "io.github.immask-rgb.charts.result",
+      "label": "图表",
+      "description": "把当前查询结果渲染成图表，并可保存到图表项目。",
+      "icon": "assets/plugin.svg"
+    },
+    {
+      "type": "context-menu",
+      "id": "io.github.immask-rgb.charts.table-chart",
+      "label": "用图表打开",
+      "description": "以该表为数据源打开图表工作台。",
+      "icon": "assets/plugin.svg",
+      "menu": "table",
+      "action": {
+        "type": "open-workbench",
+        "workbench": "io.github.immask-rgb.charts.workbench"
+      }
+    },
+    {
+      "type": "context-menu",
+      "id": "io.github.immask-rgb.charts.connection-chart",
+      "label": "打开图表工作台",
+      "description": "打开图表工作台。",
+      "icon": "assets/plugin.svg",
+      "menu": "connection",
+      "action": {
+        "type": "open-workbench",
+        "workbench": "io.github.immask-rgb.charts.workbench"
+      }
+    },
+    {
+      "type": "connection-provider",
+      "id": "io.github.immask-rgb.charts.workspace",
+      "label": "图表工作区",
+      "description": "图表工作区锚点连接：仅用于把图表 MCP 工具附加到 AI 会话，不需要网络或凭据。",
+      "icon": "assets/plugin.svg",
+      "database_type": "dbx-charts-workspace",
+      "fields": [
+        {
+          "key": "workspace_name",
+          "label": "工作区名称",
+          "type": "text",
+          "default": "图表工作区",
+          "binding": "name",
+          "required": true
+        }
+      ],
+      "workbench": "io.github.immask-rgb.charts.workbench",
+      "capabilities": ["test", "connect", "disconnect"]
+    },
+    {
+      "type": "mcp",
+      "id": "io.github.immask-rgb.charts.mcp",
+      "description": "图表工作区的 MCP 工具：AI 可读取图表规范、列出/读取项目、写入或更新图表文件。",
+      "ai_tools": true,
+      "external_tools": true,
+      "toolsets": [
+        {
+          "id": "charts",
+          "title": "图表工作区",
+          "description": "读取图表规范与项目文件，把数据写入图表。"
+        }
+      ],
+      "tools": {
+        "chart_get_guide": { "toolset": "charts", "access": "read" },
+        "chart_list_projects": { "toolset": "charts", "access": "read" },
+        "chart_read": { "toolset": "charts", "access": "read" },
+        "chart_create_project": { "toolset": "charts", "access": "write" },
+        "chart_upsert": { "toolset": "charts", "access": "write" }
+      }
+    }
+  ],
+  "localizations": {
+    "zh-CN": {
+      "name": "DBX Charts",
+      "description": "基于 ECharts 的数据可视化工作台：项目树、多图表、实时配置、多数据源并列、测试图表与 AI 生成。",
+      "contributions": {
+        "io.github.immask-rgb.charts.workbench": {
+          "label": "图表工作台",
+          "description": "图表项目工作台：项目树、画布、配置面板与测试图表。"
+        },
+        "io.github.immask-rgb.charts.result": {
+          "label": "图表",
+          "description": "把当前查询结果渲染成图表，并可保存到图表项目。"
+        },
+        "io.github.immask-rgb.charts.table-chart": {
+          "label": "用图表打开",
+          "description": "以该表为数据源打开图表工作台。"
+        },
+        "io.github.immask-rgb.charts.connection-chart": {
+          "label": "打开图表工作台",
+          "description": "打开图表工作台。"
+        },
+        "io.github.immask-rgb.charts.workspace": {
+          "label": "图表工作区",
+          "description": "图表工作区锚点连接：仅用于把图表 MCP 工具附加到 AI 会话，不需要网络或凭据。",
+          "fields": {
+            "workspace_name": { "label": "工作区名称", "placeholder": "图表工作区" }
+          }
+        },
+        "io.github.immask-rgb.charts.mcp": {
+          "description": "图表工作区的 MCP 工具：AI 可读取图表规范、列出/读取项目、写入或更新图表文件。"
+        }
+      }
+    },
+    "en": {
+      "name": "DBX Charts",
+      "description": "ECharts visualization workbench with project tree, multi-chart canvas, live configuration, multi-datasource datasets, test chart and AI generation.",
+      "contributions": {
+        "io.github.immask-rgb.charts.workbench": {
+          "label": "Charts Workbench",
+          "description": "Chart project workbench: project tree, canvas, configuration panel and test chart."
+        },
+        "io.github.immask-rgb.charts.result": {
+          "label": "Chart",
+          "description": "Render the current query result as a chart and save it to a chart project."
+        },
+        "io.github.immask-rgb.charts.table-chart": {
+          "label": "Open with Chart",
+          "description": "Open the charts workbench with this table as the data source."
+        },
+        "io.github.immask-rgb.charts.connection-chart": {
+          "label": "Open Charts Workbench",
+          "description": "Open the charts workbench."
+        },
+        "io.github.immask-rgb.charts.workspace": {
+          "label": "Charts Workspace",
+          "description": "Anchor connection used only to attach the charts MCP tools to an AI conversation. No network or credentials needed.",
+          "fields": {
+            "workspace_name": { "label": "Workspace name", "placeholder": "Charts Workspace" }
+          }
+        },
+        "io.github.immask-rgb.charts.mcp": {
+          "description": "Charts workspace MCP tools: read chart guides, list/read projects and write or update chart files."
+        }
+      }
+    }
+  }
+}

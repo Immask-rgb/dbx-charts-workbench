@@ -1,0 +1,20 @@
+/dist/
+/.dbx-dev/
+/node_modules/
+/web/node_modules/
+/web/ui/
+/ui/
+/backend/target/
+.dbx-repository-signing-key.env
+.DS_Store
+*.log
+# The release workflow uploads this file with the candidates; a committed copy
+# goes stale and ends up submitting the wrong pins.
+/release-candidates.json
+
+# Local design notes, prototypes and scratch references are intentionally NOT committed.
+/docs/
+/.refs/
+
+# Fallback data dir used when DBX_PLUGIN_DATA_DIR is absent (dbx-plugin dev does not set it).
+/.dbx-charts-data/

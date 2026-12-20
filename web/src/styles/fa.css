@@ -1,0 +1,32 @@
+/* Font Awesome Free 6.5.1 subset (woff2 only, inlined by Vite so the sandbox CSP "font-src data: blob:" is satisfied). */
+@font-face{font-family:"Font Awesome 6 Free";font-style:normal;font-weight:900;font-display:block;src:url("../../node_modules/@fortawesome/fontawesome-free/webfonts/fa-solid-900.woff2") format("woff2")}
+@font-face{font-family:"Font Awesome 6 Free";font-style:normal;font-weight:400;font-display:block;src:url("../../node_modules/@fortawesome/fontawesome-free/webfonts/fa-regular-400.woff2") format("woff2")}
+.fa-solid,.fa-regular{display:inline-block;font-style:normal;font-variant:normal;text-rendering:auto;line-height:1;font-family:"Font Awesome 6 Free";-moz-osx-font-smoothing:grayscale;-webkit-font-smoothing:antialiased}
+.fa-solid{font-weight:900}
+.fa-regular{font-weight:400}
+.fa-chart-line:before{content:"\f201"}
+.fa-braille:before{content:"\f2a1"}
+.fa-chart-simple:before{content:"\e473"}
+.fa-chart-pie:before{content:"\f200"}
+.fa-table-columns:before{content:"\f0db"}
+.fa-table-list:before{content:"\f00b"}
+.fa-folder:before{content:"\f07b"}
+.fa-folder-open:before{content:"\f07c"}
+.fa-folder-plus:before{content:"\f65e"}
+.fa-hand-pointer:before{content:"\f25a"}
+.fa-flask:before{content:"\f0c3"}
+.fa-circle-check:before{content:"\f058"}
+.fa-triangle-exclamation:before{content:"\f071"}
+.fa-wand-magic-sparkles:before{content:"\e2ca"}
+.fa-database:before{content:"\f1c0"}
+.fa-table:before{content:"\f0ce"}
+.fa-copy:before{content:"\f0c5"}
+.fa-download:before{content:"\f019"}
+.fa-plus:before{content:"\2b"}
+.fa-diagram-project:before{content:"\f542"}
+.fa-pen:before{content:"\f304"}
+.fa-paste:before{content:"\f0ea"}
+.fa-trash-can:before{content:"\f2ed"}
+.fa-scissors:before{content:"\f0c4"}
+.fa-arrow-up-right-from-square:before{content:"\f08e"}
+.fa-gear:before{content:"\f013"}
