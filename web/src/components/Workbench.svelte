@@ -121,6 +121,8 @@
 
   // add-data-source dialog
   let dsModal = $state(false);
+  // "dataset": append to the selected chart; "chart": 表转图表 — create a new chart with a prefilled table dataset
+  let dsIntent = $state<"dataset" | "chart">("dataset");
   let dsConnId = $state("");
   let dsName = $state("");
   let dsMode = $state<"table" | "sql">("table");
@@ -544,6 +546,8 @@
           toast(`已重命名为「${name}」`);
         });
       } else if (action === "copy" || action === "cut") {
+        // Make sure a just-fetched / just-edited chart is flushed before the copy later reads it from disk.
+        await flushPending();
         clipboard = { projectId, kind: m.kind as "folder" | "chart", id: m.id, name: m.name, mode: action === "cut" ? "cut" : "copy" };
         toast(`${action === "cut" ? "已剪切" : "已复制"}「${m.name}」— 右键目标目录选择「粘贴」`);
       } else if (action === "paste") {
@@ -554,6 +558,7 @@
           toast("无法粘贴：目标位于自身内部，或粘贴后会超过 3 层目录上限", "err");
           return;
         }
+        if (cb.mode !== "cut") await flushPending();
         await call(cb.mode === "cut" ? "charts/move_node" : "charts/copy_node", { projectId, kind: cb.kind, id: cb.id, targetParentId });
         if (cb.mode === "cut") clipboard = null;
         await reloadProject();
@@ -1316,6 +1321,44 @@
       toast("请先选择图表", "err");
       return;
     }
+    dsIntent = "dataset";
+    const first = connections?.find((c) => c.connected) ?? connections?.[0] ?? null;
+    dsConnId = first?.id ?? "";
+    dsName = "";
+    dsMode = "table";
+    dsTable = "";
+    dsDb = "";
+    dsSchema = "";
+    dsSql = "SELECT * FROM users";
+    dsMaxRows = 5000;
+    dsColumns = [];
+    dsHints = [];
+    dsX = "";
+    dsY = "";
+    dsColsError = "";
+    dsTables = { loading: false, items: [] };
+    dsModal = true;
+    void refreshModalCatalog("connection");
+    void refreshConnections();
+  }
+
+  /** 表转图表：选择一个已保存连接里的表，新建图表并预填（表模式）数据源，随后自动取数。 */
+  async function openTableToChartDialog() {
+    if (refreshingId) {
+      toast("正在取数中，请稍候", "err");
+      return;
+    }
+    try {
+      if (!projects.length) {
+        await call("charts/create_project", { name: "我的图表" });
+        await loadProjects();
+      }
+      if (!projectId && projects.length) await selectProject(projects[0].id);
+    } catch (e) {
+      toast("创建项目失败：" + errorText(e), "err");
+      return;
+    }
+    dsIntent = "chart";
     const first = connections?.find((c) => c.connected) ?? connections?.[0] ?? null;
     dsConnId = first?.id ?? "";
     dsName = "";
@@ -1338,8 +1381,13 @@
 
   async function confirmAddDataset() {
     if (dsAdding) return;
+    const creatingChart = dsIntent === "chart";
     const chart = selectedChart;
-    if (!chart) return;
+    if (!creatingChart && !chart) return;
+    if (creatingChart && !projectId) {
+      toast("请先选择或新建一个项目", "err");
+      return;
+    }
     const conn = connections?.find((c) => c.id === dsConnId);
     if (!conn) {
       toast("请选择数据库连接", "err");
@@ -1358,28 +1406,59 @@
       return;
     }
     dsAdding = true;
-    const name = dsName.trim() || (dsMode === "table" ? dsTable.trim() : "数据集");
-    const draft = emptyDataset({
-      name,
-      connectionId: conn.id,
-      conn: `${conn.dbType || "DB"} · ${conn.name}`,
-      connKey: connKeyOf(conn.dbType),
-      database: dsDb.trim() || conn.database || null,
-      schema: dsSchema.trim() || conn.schema || null,
-      mode: dsMode,
-      table: dsTable.trim(),
-      sql: dsMode === "sql" ? dsSql : "",
-      columns: dsMode === "table" ? [...dsColumns] : [],
-      xField: dsMode === "table" ? dsX : "",
-      yField: dsMode === "table" ? dsY : "",
-      maxRows: Math.min(5000, Math.max(1, Number(dsMaxRows) || 5000)),
-    });
-    chart.datasets.push(draft);
-    onChartChanged();
-    const added = chart.datasets[chart.datasets.length - 1];
-    dsAdding = false;
-    dsModal = false;
-    await refreshDataset(added);
+    try {
+      const name = creatingChart ? dsTable.trim() : dsName.trim() || (dsMode === "table" ? dsTable.trim() : "数据集");
+      const draft = emptyDataset({
+        name,
+        connectionId: conn.id,
+        conn: `${conn.dbType || "DB"} · ${conn.name}`,
+        connKey: connKeyOf(conn.dbType),
+        database: dsDb.trim() || conn.database || null,
+        schema: dsSchema.trim() || conn.schema || null,
+        mode: creatingChart ? "table" : dsMode,
+        table: dsTable.trim(),
+        sql: dsMode === "sql" ? dsSql : "",
+        columns: dsMode === "table" ? [...dsColumns] : [],
+        xField: dsMode === "table" ? dsX : "",
+        yField: dsMode === "table" ? dsY : "",
+        maxRows: Math.min(5000, Math.max(1, Number(dsMaxRows) || 5000)),
+      });
+      if (creatingChart) {
+        const kind: ChartKind = /date|time|month|year|day|日期|时间|月份|年/i.test(dsX) ? "line" : "bar";
+        const title = `${dsTable.trim()} · 图表`;
+        const doc = defaultChartDoc(kind, title);
+        doc.title = title;
+        doc.xName = dsX || "X";
+        doc.yName = dsY || "Y";
+        doc.datasets = [draft];
+        const pid = projectId || projects[0]?.id;
+        if (!pid) throw new Error("没有可用的项目");
+        const created = await call<any>("charts/create_chart", { projectId: pid, parentId: null, name: title, kind, chart: doc });
+        docs[created.id] = created.chart;
+        selectedChartId = created.id;
+        treeSel = { kind: "chart", id: created.id };
+        view = "workbench";
+        collapsed["p:" + pid] = false;
+        await reloadProject(false);
+        selectedChartId = created.id;
+        dsModal = false;
+        dsAdding = false;
+        dsIntent = "dataset";
+        toast(`已创建图表「${title}」并预填数据源，开始取数…`);
+        const added = selectedChart?.datasets?.[0];
+        if (added) await refreshDataset(added);
+        return;
+      }
+      chart!.datasets.push(draft);
+      onChartChanged();
+      const added = chart!.datasets[chart!.datasets.length - 1];
+      dsAdding = false;
+      dsModal = false;
+      await refreshDataset(added);
+    } catch (e) {
+      dsAdding = false;
+      toast("创建失败：" + errorText(e), "err");
+    }
   }
 
   // ---------------------------------------------------------------- AI helpers
@@ -1625,6 +1704,7 @@
       {:else}
         <span class="save-state"><i class="fa-solid fa-circle-check"></i> 已自动保存{lastSaved ? ` ${lastSaved}` : ""}</span>
       {/if}
+      <button class="btn-ghost ai-btn" onclick={() => void openTableToChartDialog()} title="表转图表：选择已保存连接里的表，新建图表并预填数据源"><i class="fa-solid fa-table-columns"></i> 表转图表</button>
       <button class="btn-ghost ai-btn" onclick={openAiAssistant} title="打开内置 AI 面板（需添加并打开「图表工作区」连接）"><i class="fa-solid fa-wand-magic-sparkles"></i> AI 助手</button>
       <button class="btn-ghost ai-btn" onclick={openSettings} title="插件设置：分页行数、并发、展示预算、原始模式上限、缓存上限"><i class="fa-solid fa-gear"></i> 设置</button>
     </div>
@@ -1793,13 +1873,16 @@
 
   <!-- 添加数据源弹窗 -->
   {#if dsModal}
-    <div class="modal-overlay" role="dialog" aria-modal="true" aria-label="添加数据源" onclick={(e) => { if (e.target === e.currentTarget) dsModal = false; }}>
+    <div class="modal-overlay" role="dialog" aria-modal="true" aria-label={dsIntent === "chart" ? "表转图表" : "添加数据源"} onclick={(e) => { if (e.target === e.currentTarget) dsModal = false; }}>
       <div class="modal-box">
         <div class="modal-head">
-          <h3>添加数据源</h3>
+          <h3>{dsIntent === "chart" ? "表转图表" : "添加数据源"}</h3>
           <button class="modal-close" onclick={() => (dsModal = false)} aria-label="关闭">×</button>
         </div>
         <div class="modal-body">
+          {#if dsIntent === "chart"}
+            <p class="hint" style="margin-top:0">选择连接、数据库、Schema 和表 → 新建图表「<b>{dsTable || "表名"} · 图表</b>」并预填表模式数据源，随后自动按只读 SELECT 取数。图表类型按 X 字段自动推荐（时间类字段用折线图，其余用柱状图），X / Y 字段可先确认再生成。</p>
+          {/if}
           {#if !connections}
             <div class="notice warn">当前宿主未提供连接列表（需要 host.connections:read 与 connectionsApi），无法添加数据源。</div>
           {:else if !connections.length}
@@ -1818,28 +1901,30 @@
                 {/each}
               </select>
             </div>
-            <div class="field">
-              <label for="ds-name">数据集名称</label>
-              <input id="ds-name" class="input" bind:value={dsName} placeholder="例如：月活跃分析" maxlength="80" />
-            </div>
-            <div class="field-row">
+            {#if dsIntent !== "chart"}
               <div class="field">
-                <label>取数方式</label>
-                <div class="seg">
-                  <button class:active={dsMode === "table"} onclick={() => (dsMode = "table")}>表</button>
-                  <button class:active={dsMode === "sql"} onclick={() => (dsMode = "sql")}>自定义 SQL</button>
+                <label for="ds-name">数据集名称</label>
+                <input id="ds-name" class="input" bind:value={dsName} placeholder="例如：月活跃分析" maxlength="80" />
+              </div>
+              <div class="field-row">
+                <div class="field">
+                  <label>取数方式</label>
+                  <div class="seg">
+                    <button class:active={dsMode === "table"} onclick={() => (dsMode = "table")}>表</button>
+                    <button class:active={dsMode === "sql"} onclick={() => (dsMode = "sql")}>自定义 SQL</button>
+                  </div>
+                </div>
+                <div class="field">
+                  <label for="ds-max-rows">最多行数（单次查询）</label>
+                  <select id="ds-max-rows" class="select" bind:value={dsMaxRows}>
+                    <option value={5000}>5000 行（默认 · 宿主上限）</option>
+                    <option value={2000}>2000 行</option>
+                    <option value={1000}>1000 行</option>
+                    <option value={500}>500 行</option>
+                  </select>
                 </div>
               </div>
-              <div class="field">
-                <label for="ds-max-rows">最多行数（单次查询）</label>
-                <select id="ds-max-rows" class="select" bind:value={dsMaxRows}>
-                  <option value={5000}>5000 行（默认 · 宿主上限）</option>
-                  <option value={2000}>2000 行</option>
-                  <option value={1000}>1000 行</option>
-                  <option value={500}>500 行</option>
-                </select>
-              </div>
-            </div>
+            {/if}
             {#if dsMode === "table"}
               {@const dbEntry = databasesEntry(dsConnId)}
               {@const schEntry = schemasEntry(dsConnId, dsDb || null)}
@@ -1893,12 +1978,20 @@
                 <textarea id="ds-sql" class="textarea" rows="4" bind:value={dsSql} spellcheck="false" placeholder="SELECT ..."></textarea>
               </div>
             {/if}
-            <p class="hint">确认后通过 host.data:read 执行单条只读查询（默认最多 5000 行，受 DBX 宿主单次上限与 8 MiB 响应限制）；写操作、DDL 与多语句会被 DBX 宿主拒绝；首次使用该连接时由 DBX 弹窗授权只读访问。</p>
+            <p class="hint">
+              {#if dsIntent === "chart"}
+                确认后新建图表并预填数据源，随即执行 COUNT(*) 与只读查询取数（超过每页行数会弹出分页取数设置）；写操作、DDL 与多语句会被 DBX 宿主拒绝；首次使用该连接时由 DBX 弹窗授权只读访问。
+              {:else}
+                确认后通过 host.data:read 执行单条只读查询（默认最多 5000 行，受 DBX 宿主单次上限与 8 MiB 响应限制）；写操作、DDL 与多语句会被 DBX 宿主拒绝；首次使用该连接时由 DBX 弹窗授权只读访问。
+              {/if}
+            </p>
           {/if}
         </div>
         <div class="modal-foot">
           <button class="btn-ghost" onclick={() => (dsModal = false)}>取消</button>
-          <button class="btn-primary" disabled={!connections || !connections.length || dsAdding || !connections.some((c) => c.id === dsConnId && c.connected)} onclick={() => void confirmAddDataset()}>{dsAdding ? "添加中…" : "添加并取数"}</button>
+          <button class="btn-primary" disabled={!connections || !connections.length || dsAdding || !connections.some((c) => c.id === dsConnId && c.connected)} onclick={() => void confirmAddDataset()}>
+            {#if dsAdding}{dsIntent === "chart" ? "生成中…" : "添加中…"}{:else}{dsIntent === "chart" ? "生成图表并取数" : "添加并取数"}{/if}
+          </button>
         </div>
       </div>
     </div>

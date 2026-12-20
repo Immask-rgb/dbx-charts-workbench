@@ -1,11 +1,18 @@
 <script lang="ts">
   import EChart from "./EChart.svelte";
-  import { buildOption, kindLabel } from "../lib/chart";
+  import { buildOption, downloadDataURL, kindLabel, safeFileName } from "../lib/chart";
   import type { ChartDoc } from "../lib/types";
 
   let { doc, selected, onSelect }: { doc: ChartDoc; selected: boolean; onSelect: () => void } = $props();
 
+  let echart: any = null;
   let option = $derived(buildOption(doc));
+
+  function exportPng() {
+    const url = echart?.getDataURL?.({ pixelRatio: 2, backgroundColor: "#ffffff" });
+    if (!url) return;
+    downloadDataURL(url, `${safeFileName(doc.title || doc.name, "chart")}.png`);
+  }
   let empty = $derived(!doc.datasets?.length || !doc.datasets.some((d) => (d.values || []).some((v) => v !== null && v !== undefined)));
   let updatedLabel = $derived(
     doc.updatedAt ? new Date(doc.updatedAt).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" }) : "--",
@@ -33,6 +40,9 @@
     </div>
     <div class="chart-card-actions">
       <span class="selected-chip">已选中</span>
+      {#if !empty}
+        <button class="icon-btn" type="button" title="导出为图片（PNG）" aria-label="导出为图片" onclick={(e) => { e.stopPropagation(); exportPng(); }}><i class="fa-solid fa-download"></i></button>
+      {/if}
       <button class="icon-btn" type="button" title="更多" aria-label="更多" onclick={(e) => e.stopPropagation()}>⋮</button>
     </div>
   </div>
@@ -43,7 +53,7 @@
         <small>在右侧「数据源」添加连接并取数，或点击上方的「测试图表」查看配置检查</small>
       </div>
     {:else}
-      <EChart {option} height={230} />
+      <EChart bind:this={echart} {option} height={230} />
     {/if}
   </div>
   <div class="chart-foot">

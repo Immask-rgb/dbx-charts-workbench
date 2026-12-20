@@ -21,8 +21,12 @@
   - 配置面板：① 基础（标题、图例、动画、配色）② 坐标轴（轴名、线性 / 对数、网格线、双 Y 轴）③ 数据源（多数据集并列，可来自不同连接；表模式 / 只读 SQL；字段映射；刷新）④ 测试图表（按当前配置试绘预览 + 配置检查，不修改画布）
 - **新建图表（子页面）**：在目录上右键「新建图表文件」，可多选图表类型，一次创建多个图表
 - **结果视图（子页面）**：查询结果工具栏「图表」按钮 → 自动推荐图表 → 可保存到项目
-- **表转图表**：在连接树的表节点右键「用图表打开」，打开工作台并预填数据源
+- **表转图表**：
+  - 工作台顶栏「表转图表」按钮：选择连接 → 数据库 → Schema → 表 → X/Y 字段，一键新建图表「<表名> · 图表」并自动取数（图表类型按 X 字段推荐：时间类字段折线图，其余柱状图；大表会进入分页取数设置）
+  - 也可在 DBX 连接树的表节点右键「用图表打开」，由宿主原生菜单打开工作台并预填数据源（需 DBX 已重启加载插件菜单；右键对象必须是具体的表节点）
 - **AI 助手**：工作区推荐问题；MCP 工具 `chart_get_guide`、`chart_list_projects`、`chart_read`、`chart_create_project`、`chart_upsert`；`external_tools: true`，外部 MCP 客户端（Claude Code / Cursor 等）可通过 DBX 的 MCP 服务器调用
+- **导出图片（PNG）**：工作台图表卡片右上角下载按钮、测试图表弹窗「导出图片」、结果视图「导出图片」均可导出白底 2x PNG
+- **复制图表（树右键复制/粘贴）**：粘贴副本会带上完整数据快照；大数据集缓存独立复制一份（独立 `cacheId`），刷新或删除原图不影响副本
 - **「图表工作区」锚点连接**：纯本地的 connection-provider，不需要网络与凭据，用于把插件 MCP 工具附加到 AI 会话
 - **数据库 / Schema / 表 / 字段联动下拉**：元数据来自只读查询，随连接、数据库、Schema、表的选择自动刷新，并自动猜测 X / Y 字段
 - **大数据量分页取数**：先 `COUNT(*)`，超过每页行数时自动分页（OFFSET / Keyset）取回全量并缓存在 sidecar；超 5 万行时提示优先使用 SQL 聚合 / 下推；支持降采样与原始点切换、渐进式绘制、可取消
@@ -149,7 +153,11 @@ The plugin is **strictly read-only**: it requests no database-write permissions,
   - Config panel: ① Basic (title, legend, animation, palette) ② Axes (names, linear/log, grid, dual Y axis) ③ Data sources (multiple datasets side by side, possibly from different connections; table mode / read-only SQL; field mapping; refresh) ④ Test chart (dry-run preview + config checks without touching the canvas)
 - **New chart (sub-page)**: right-click a folder → "新建图表文件", pick multiple chart types and create several chart files at once
 - **Result view (sub-page)**: the "图表" button in the query result toolbar recommends charts and saves them to a project
-- **Table to chart**: right-click a table node in the connection tree → "用图表打开" opens the workbench with a prefilled data source
+- **Table to chart**:
+  - Workbench titlebar button "表转图表": pick connection → database → schema → table → X/Y fields, and create a chart "<table> · 图表" with a prefilled table-mode dataset that is fetched automatically (chart type follows the X field: time-like → line, otherwise bar; large tables open the paging dialog)
+  - Or right-click a concrete table node in DBX's connection tree → "用图表打开" (host native menu; DBX must be restarted after installing/updating the plugin to pick up the new menu entry)
+- **Export image (PNG)**: download button on each workbench chart card, "导出图片" in the test-chart dialog and in the result view (white background, 2x pixel ratio)
+- **Copy chart (tree copy/paste)**: the pasted copy keeps the full data snapshot; large-dataset caches are duplicated with their own `cacheId`, so refreshing or deleting the original does not affect the copy
 - **AI assistant**: workspace recommendations; MCP tools `chart_get_guide`, `chart_list_projects`, `chart_read`, `chart_create_project`, `chart_upsert`; `external_tools: true` lets external MCP clients (Claude Code / Cursor, etc.) call them through DBX's MCP server
 - **"图表工作区" anchor connection**: a purely local connection provider (no network, no credentials) used to attach the plugin's MCP tools to an AI conversation
 - **Cascading dropdowns** for database / schema / table / X-Y fields, loaded from read-only metadata queries and refreshed when the selection changes

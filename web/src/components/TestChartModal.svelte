@@ -1,11 +1,18 @@
 <script lang="ts">
   import EChart from "./EChart.svelte";
-  import { buildOption, kindLabel, validateChart } from "../lib/chart";
+  import { buildOption, downloadDataURL, kindLabel, safeFileName, validateChart } from "../lib/chart";
   import type { ChartDoc } from "../lib/types";
 
   let { chart, onClose }: { chart: ChartDoc; onClose: () => void } = $props();
 
+  let echart: any = null;
   let option = $derived(buildOption(chart));
+
+  function exportPng() {
+    const url = echart?.getDataURL?.({ pixelRatio: 2, backgroundColor: "#ffffff" });
+    if (!url) return;
+    downloadDataURL(url, `${safeFileName(chart.title || chart.name, "chart")}.png`);
+  }
   let checks = $derived(validateChart(chart));
   let empty = $derived(!chart.datasets?.length);
   let okCount = $derived(checks.filter((c) => c.level === "ok").length);
@@ -35,7 +42,7 @@
             <span>请先在「数据源」中添加连接、取数并完成字段映射</span>
           </div>
         {:else}
-          <EChart {option} height={300} />
+          <EChart bind:this={echart} {option} height={300} />
         {/if}
       </div>
       <div class="test-report">
@@ -51,6 +58,7 @@
       <span class="test-foot-hint">
         测试只绘制预览，不修改画布与项目文件 · 通过 {okCount} 项{errCount ? `，${errCount} 项失败` : ""}{warnCount ? `，${warnCount} 项提醒` : ""}
       </span>
+      {#if !empty}<button class="btn-ghost" type="button" onclick={exportPng}><i class="fa-solid fa-download"></i> 导出图片</button>{/if}
       <button class="btn-primary" type="button" onclick={onClose}>关闭</button>
     </div>
   </div>

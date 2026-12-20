@@ -809,3 +809,18 @@ export function validateChart(doc: ChartDoc): CheckItem[] {
 function yValsOf(doc: ChartDoc): number[] {
   return (doc.datasets || []).flatMap((d) => (d.values || []).map(toNumber)).filter((v): v is number => v !== null);
 }
+
+/** Trigger a browser download for a data URL / object URL. */
+export function downloadDataURL(url: string, filename: string) {
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
+/** File-name safe label for exported chart images. */
+export function safeFileName(name: string, fallback = "chart"): string {
+  return (String(name || "").trim() || fallback).replace(/[\\/:*?"<>|]/g, "_").slice(0, 80);
+}

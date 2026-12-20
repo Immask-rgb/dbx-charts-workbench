@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import EChart from "./EChart.svelte";
-  import { buildOption, defaultChartDoc, emptyDataset, guessFields, kindLabel, toNumber, DEFAULT_WORKBENCH_ID } from "../lib/chart";
+  import { buildOption, defaultChartDoc, downloadDataURL, emptyDataset, guessFields, kindLabel, safeFileName, toNumber, DEFAULT_WORKBENCH_ID } from "../lib/chart";
   import { errorText, type DbxEnv } from "../lib/dbx";
   import type { ChartDoc, ChartKind, FolderNode, Project, ProjectMeta } from "../lib/types";
 
@@ -35,6 +35,7 @@
 
   let snapshot = $state<Snapshot>({ columns: [], rows: [], truncated: false, sql: "", connectionId: null, database: null, schema: null });
   let chart = $state<ChartDoc | null>(null);
+  let echart: any = null;
   let tab = $state<"chart" | "grid">("chart");
   let projects = $state<ProjectMeta[]>([]);
   let projectId = $state("");
@@ -178,6 +179,16 @@
     saving = false;
   }
 
+  function exportChartPng() {
+    const url = echart?.getDataURL?.({ pixelRatio: 2, backgroundColor: "#ffffff" });
+    if (!url) {
+      toast("图表尚未渲染完成，暂时无法导出图片", true);
+      return;
+    }
+    downloadDataURL(url, `${safeFileName(chartName, "查询结果图表")}.png`);
+    toast("已导出图片（PNG）");
+  }
+
   async function copySql() {
     try {
       const text = snapshot.sql || "";
@@ -284,11 +295,12 @@
                 <b>{chartName}</b>
                 <span class="badge-soft">{kindLabel(chart.kind)} · 按列类型自动推荐</span>
                 <button class="tool-btn" type="button" onclick={() => (tab = "grid")}><i class="fa-solid fa-table"></i> 数据表格</button>
+                <button class="tool-btn" type="button" disabled={snapshot.columns.length === 0 || snapshot.rows.length === 0} onclick={exportChartPng}><i class="fa-solid fa-download"></i> 导出图片</button>
               </div>
               {#if snapshot.columns.length === 0 || snapshot.rows.length === 0}
                 <div class="empty-state">结果快照没有可用的列或行，无法生成图表。</div>
               {:else}
-                <EChart option={option} height={340} />
+                <EChart bind:this={echart} option={option} height={340} />
               {/if}
             </div>
             <aside class="res-save-panel">

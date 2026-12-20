@@ -43,6 +43,20 @@
       }
     }
   });
+
+  /** PNG data URL of the current chart (white background, 2x pixel ratio by default). */
+  export function getDataURL(opts?: { pixelRatio?: number; backgroundColor?: string; type?: string }): string | null {
+    if (!instance) return null;
+    try {
+      return instance.getDataURL({
+        type: opts?.type ?? "png",
+        pixelRatio: opts?.pixelRatio ?? 2,
+        backgroundColor: opts?.backgroundColor ?? "#ffffff",
+      });
+    } catch {
+      return null;
+    }
+  }
 </script>
 
 <div class="echart" bind:this={el} style={`height:${height}px`}></div>
