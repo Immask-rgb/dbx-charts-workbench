@@ -670,7 +670,7 @@ export function fitScatterPoints(points: ScatterPoint[], degree: 1 | 2 = 1, thre
   let sigma = 1.4826 * medianOf(absDev);
   if (!(sigma > 1e-12)) sigma = Math.sqrt(ssRes / Math.max(1, n - size));
   if (!(sigma > 1e-12)) sigma = 1e-12;
-  const t = Math.min(10, Math.max(0.5, Number(threshold) || 3));
+  const t = Math.round(Math.min(10, Math.max(0.1, Number(threshold) || 3)) * 10) / 10;
   const outliers: ScatterPoint[] = [];
   for (let i = 0; i < n; i += 1) if (Math.abs(residuals[i] - med) > t * sigma) outliers.push(points[i]);
   let xMin = Infinity;

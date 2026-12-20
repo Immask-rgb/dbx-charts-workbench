@@ -166,7 +166,7 @@
                   </div>
                   <div class="field">
                     <label for="cfg-fit-threshold">离群阈值（σ 倍数）</label>
-                    <input id="cfg-fit-threshold" class="input" type="number" min="0.5" max="10" step="0.5" value={chart.fit?.threshold ?? 3} onchange={(e) => { const v = Number(e.currentTarget.value); scatterFit().threshold = Number.isFinite(v) ? Math.min(10, Math.max(0.5, v)) : 3; onChanged(); }} />
+                    <input id="cfg-fit-threshold" class="input" type="number" min="0.1" max="10" step="0.1" value={chart.fit?.threshold ?? 3} onchange={(e) => { const v = Number(e.currentTarget.value); scatterFit().threshold = Number.isFinite(v) ? Math.min(10, Math.max(0.1, Math.round(v * 10) / 10)) : 3; onChanged(); }} />
                   </div>
                 </div>
                 <label class="check">
