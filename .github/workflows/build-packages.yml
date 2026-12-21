@@ -1,9 +1,7 @@
 name: Build plugin packages
 
 on:
-  push:
-    branches: [main]
-  pull_request:
+  # Manual trigger only: Actions → Build plugin packages → Run workflow.
   workflow_dispatch:
 
 permissions:
