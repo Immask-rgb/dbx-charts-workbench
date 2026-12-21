@@ -58,6 +58,8 @@
 3. 右键项目树新建项目 / 目录 / 图表文件，或点顶栏「表转图表」；在右侧「数据源」添加数据源并刷新
 4. 结果超过每页行数时会弹出分页取数设置；超过 5 万行建议先做 SQL 聚合 / 分桶
 
+**各平台打包**：Windows 与 Linux / macOS 的 `.dbxp` 互不通用，需按平台下载（Windows 仅提供 x64，不提供 Windows ARM；Linux 与 macOS 提供 x64 / arm64）。仓库的 GitHub Actions「Build plugin packages」会在 push / PR / 手动触发时按 5 个平台分别打包，产物在该次运行的 Artifacts 中；发布 Release 时由「Release DBX plugin」工作流把各平台包附加到 Release 附件。
+
 **AI / MCP 启用**：插件中心添加并打开「图表工作区」连接（纯本地锚点，无凭据）→ 开启插件的内置 AI 工具 → 会话附加该连接（或点工作台「AI 助手」）。外部 MCP 在「设置 → MCP → 能力」中授权。
 
 ## 只读保证

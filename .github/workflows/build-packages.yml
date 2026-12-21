@@ -1,0 +1,75 @@
+name: Build plugin packages
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-packages-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Package ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Windows (x64 only)
+          - runner: windows-2022
+            target: windows-x64
+          # Linux x64 / arm64
+          - runner: ubuntu-24.04
+            target: linux-x64
+          - runner: ubuntu-24.04-arm
+            target: linux-arm64
+          # macOS Intel / Apple Silicon
+          - runner: macos-15-intel
+            target: darwin-x64
+          - runner: macos-15
+            target: darwin-arm64
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install web dependencies
+        working-directory: web
+        run: npm ci
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install DBX plugin CLI
+        run: npm install --global @dbx-app/plugin-cli@0.1.11
+
+      - name: Build UI
+        run: node web/scripts/build.mjs
+
+      - name: Package .dbxp for ${{ matrix.target }}
+        run: dbx-plugin package . --target ${{ matrix.target }}
+
+      - name: List built artifacts
+        shell: bash
+        run: ls -lh dist
+
+      - name: Upload packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: dbx-charts-workbench-${{ matrix.target }}
+          path: |
+            dist/*.dbxp
+            dist/*.artifact.json
+          if-no-files-found: error

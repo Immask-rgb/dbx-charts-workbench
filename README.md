@@ -58,6 +58,8 @@ Requires DBX **≥ 0.5.68**; data queries need Host API **1.4+** (capabilities a
 3. Create projects / folders / chart files from the project-tree context menu, or use "表转图表" in the titlebar; add a data source in the "数据源" panel and click refresh
 4. When the result exceeds the page size, a paging dialog appears; above 50k rows prefer SQL aggregation / bucketing first
 
+**Per-platform packages**: `.dbxp` files are not interchangeable across Windows / Linux / macOS — download the package for your platform (Windows x64 only, no Windows ARM; Linux and macOS ship x64 + arm64). The repository's GitHub Actions workflow "Build plugin packages" builds all 5 targets on every push / PR / manual run and uploads them as run artifacts; the "Release DBX plugin" workflow attaches them to a GitHub Release when one is published.
+
 **AI / MCP**: add and open a "图表工作区" connection for the plugin in Plugin Center (local anchor, no credentials) → enable the plugin's built-in AI tools → attach that connection to the conversation (or click "AI 助手" in the workbench). Authorize external MCP under Settings → MCP → Capabilities.
 
 ## Read-only guarantee
