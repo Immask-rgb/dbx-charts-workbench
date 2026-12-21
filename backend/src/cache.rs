@@ -382,13 +382,15 @@ impl DatasetCache {
             let from = params.get("from").and_then(Value::as_u64).unwrap_or(0) as usize;
             let to = params.get("to").and_then(Value::as_u64).map(|v| v as usize).unwrap_or(total).min(total);
             let start = from.min(total);
-            let (ox, oy) = (xs[start..to].to_vec(), ys[start..to].to_vec());
+            // Clamp inverted ranges (from > to): slicing with start > end would panic.
+            let end = to.max(start);
+            let (ox, oy) = (xs[start..end].to_vec(), ys[start..end].to_vec());
             let mut out = json!({
                 "id": meta.id, "mode": "raw", "totalPoints": total, "returnedPoints": ox.len(),
-                "from": start, "to": to.max(start), "xValues": ox, "values": oy
+                "from": start, "to": end, "xValues": ox, "values": oy
             });
             if !sizes.is_empty() {
-                out["sizeValues"] = json!(sizes[start..to].to_vec());
+                out["sizeValues"] = json!(sizes[start..end].to_vec());
             }
             return Ok(out);
         }
@@ -479,9 +481,6 @@ impl DatasetCache {
 
 // ------------------------------------------------------------------ downsampling
 
-/// Downsample X/Y arrays to at most `max_points` points.
-/// - `minmax`: per bucket keep the min and max Y points (preserves spikes; good for line/area/time series)
-/// - anything else (`stride`): uniform stride sampling (good for scatter)
 /// Indices selected by the downsampling strategy (used for x/y/size arrays together).
 pub fn downsample_indices(ys: &[Value], max_points: usize, strategy: &str) -> Vec<usize> {
     let n = ys.len();
@@ -545,18 +544,6 @@ pub fn downsample_indices(ys: &[Value], max_points: usize, strategy: &str) -> Ve
     let mut indices: Vec<usize> = (0..max_points).map(|i| ((i as f64 * step).floor() as usize).min(n - 1)).collect();
     indices.dedup();
     indices
-}
-
-/// Downsample X/Y arrays to at most `max_points` points.
-pub fn downsample(xs: &[Value], ys: &[Value], max_points: usize, strategy: &str) -> (Vec<Value>, Vec<Value>) {
-    let n = xs.len().min(ys.len());
-    if n == 0 || max_points == 0 {
-        return (Vec::new(), Vec::new());
-    }
-    let indices: Vec<usize> = downsample_indices(&ys[..n], max_points, strategy);
-    let ox = indices.iter().map(|&i| xs[i].clone()).collect();
-    let oy = indices.iter().map(|&i| ys[i].clone()).collect();
-    (ox, oy)
 }
 
 #[cfg(test)]
@@ -666,6 +653,42 @@ mod tests {
         assert_eq!(slice["sizeValues"], json!([30, 40, 50]));
         // mismatched size length is rejected
         assert!(cache.append(&json!({ "datasetId": id, "xValues": [7, 8], "values": [49, 64], "sizeValues": [70] })).is_err());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn raw_and_slice_reads_clamp_inverted_or_out_of_range_bounds() {
+        let (cache, dir) = temp_cache();
+        let id = cache.create(&json!({ "name": "Bounds" })).unwrap()["id"].as_str().unwrap().to_string();
+        let xs: Vec<Value> = (0..10).map(|i| json!(i)).collect();
+        let ys: Vec<Value> = (0..10).map(|i| json!(i * 2)).collect();
+        cache.append(&json!({ "datasetId": id, "xValues": xs, "values": ys, "sizeValues": (0..10).collect::<Vec<_>>(), "done": true })).unwrap();
+
+        // inverted raw range must not panic and returns an empty window
+        let inverted = cache.read(&json!({ "datasetId": id, "mode": "raw", "from": 8, "to": 3 })).unwrap();
+        assert_eq!(inverted["returnedPoints"], 0);
+        assert_eq!(inverted["from"], 8);
+        assert_eq!(inverted["to"], 8);
+        assert!(inverted["xValues"].as_array().unwrap().is_empty());
+        assert!(inverted["sizeValues"].as_array().unwrap().is_empty());
+
+        // from beyond total clamps to an empty window at total
+        let beyond = cache.read(&json!({ "datasetId": id, "mode": "raw", "from": 50, "to": 99 })).unwrap();
+        assert_eq!(beyond["returnedPoints"], 0);
+        assert_eq!(beyond["from"], 10);
+        assert_eq!(beyond["to"], 10);
+
+        // to beyond total still returns the remaining points
+        let tail = cache.read(&json!({ "datasetId": id, "mode": "raw", "from": 2, "to": 999 })).unwrap();
+        assert_eq!(tail["returnedPoints"], 8);
+        assert_eq!(tail["xValues"][0], 2);
+        assert_eq!(tail["sizeValues"][7], 9);
+
+        // inverted slice range is already clamped the same way
+        let slice = cache.read(&json!({ "datasetId": id, "mode": "slice", "from": 9, "to": 2 })).unwrap();
+        assert_eq!(slice["returnedPoints"], 0);
+        assert_eq!(slice["from"], 9);
+        assert_eq!(slice["to"], 9);
         let _ = fs::remove_dir_all(dir);
     }
 }

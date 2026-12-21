@@ -153,6 +153,62 @@ fn read_json(path: &PathBuf) -> Result<Value, String> {
     serde_json::from_str(&raw).map_err(|e| format!("解析失败: {e}"))
 }
 
+/// Give every cached dataset referenced by a copied chart its own cache directory.
+/// Copies must never share a `cacheId` with the source chart: refreshing or deleting one
+/// chart removes its old cache (the UI calls `datasets/delete`), which would otherwise break
+/// the other chart's raw/downsample data.
+fn duplicate_dataset_caches(root: &std::path::Path, doc: &mut Value, now: u64) {
+    if let Some(datasets) = doc.get_mut("datasets").and_then(Value::as_array_mut) {
+        for ds in datasets {
+            let old_cache = ds.get("cacheId").and_then(Value::as_str).map(str::to_string);
+            if let Some(old_cache) = old_cache {
+                let src = root.join("datasets").join(&old_cache);
+                if src.is_dir() {
+                    let new_cache = new_id("ds");
+                    let dst = root.join("datasets").join(&new_cache);
+                    if copy_dir_all(&src, &dst).is_ok() {
+                        if let Some(obj) = ds.as_object_mut() {
+                            obj.insert("cacheId".into(), json!(new_cache));
+                        }
+                        // Stamp the copied cache with its new identity so LRU sees it as recent.
+                        let meta_path = dst.join("meta.json");
+                        if let Ok(raw) = fs::read_to_string(&meta_path) {
+                            if let Ok(mut meta) = serde_json::from_str::<Value>(&raw) {
+                                if let Some(m) = meta.as_object_mut() {
+                                    m.insert("id".into(), json!(new_cache));
+                                    m.insert("score".into(), json!(now));
+                                    m.insert("updatedAt".into(), json!(now));
+                                }
+                                if let Ok(bytes) = serde_json::to_vec(&meta) {
+                                    let _ = fs::write(&meta_path, bytes);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn valid_cache_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 80 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
+/// Dataset cache ids referenced by a chart document (invalid/unsafe ids are ignored).
+fn doc_cache_ids(doc: &Value) -> Vec<String> {
+    doc.get("datasets")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|ds| ds.get("cacheId").and_then(Value::as_str))
+                .filter(|id| valid_cache_id(id))
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 /// Natural chart document written when a chart file is created without an initial document.
 pub fn default_chart_doc(id: &str, name: &str, kind: &str) -> Value {
     let kind = if CHART_KINDS.contains(&kind) { kind } else { DEFAULT_KIND };
@@ -338,6 +394,40 @@ impl Store {
 
     // ------------------------------------------------------------------ RPC
 
+    /// Delete dataset caches that are no longer referenced by any chart after a delete operation.
+    /// Caches still referenced by another chart (e.g. legacy copies sharing a cacheId) are kept.
+    fn remove_unreferenced_caches(&self, candidates: &[String]) {
+        let mut pending: HashSet<String> = candidates.iter().filter(|id| valid_cache_id(id)).cloned().collect();
+        if pending.is_empty() {
+            return;
+        }
+        if let Ok(index) = self.read_index() {
+            for meta in &index.projects {
+                if pending.is_empty() {
+                    break;
+                }
+                if let Ok(project) = self.load_project(&meta.id) {
+                    for chart in &project.charts {
+                        if pending.is_empty() {
+                            break;
+                        }
+                        if let Ok(doc) = self.read_chart_raw(&project, &chart.id) {
+                            for id in doc_cache_ids(&doc) {
+                                pending.remove(&id);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        for id in pending {
+            let dir = self.root.join("datasets").join(&id);
+            if dir.is_dir() {
+                let _ = fs::remove_dir_all(&dir);
+            }
+        }
+    }
+
     pub fn list_projects(&self) -> Result<Value, String> {
         let _g = self.lock.lock().unwrap();
         let index = self.read_index()?;
@@ -397,11 +487,21 @@ impl Store {
         if index.projects.len() == before {
             return Err(format!("项目不存在: {project_id}"));
         }
+        // Collect dataset caches referenced by the project's charts before removing them.
+        let mut cache_ids = Vec::new();
+        if let Ok(project) = self.load_project(project_id) {
+            for chart in &project.charts {
+                if let Ok(doc) = self.read_chart_raw(&project, &chart.id) {
+                    cache_ids.extend(doc_cache_ids(&doc));
+                }
+            }
+        }
         self.write_index(&index)?;
         let dir = self.project_dir(project_id);
         if dir.exists() {
             fs::remove_dir_all(&dir).map_err(|e| format!("删除项目目录失败: {e}"))?;
         }
+        self.remove_unreferenced_caches(&cache_ids);
         Ok(json!({ "deleted": project_id }))
     }
 
@@ -448,7 +548,11 @@ impl Store {
             .filter(|c| c.parent_id.as_deref().map(|p| doomed.contains(p)).unwrap_or(false))
             .map(|c| c.id.clone())
             .collect();
+        let mut cache_ids = Vec::new();
         for chart_id in &removed_charts {
+            if let Ok(doc) = self.read_chart_raw(&project, chart_id) {
+                cache_ids.extend(doc_cache_ids(&doc));
+            }
             let path = self.chart_file(project_id, chart_id);
             if path.exists() {
                 let _ = fs::remove_file(path);
@@ -457,6 +561,7 @@ impl Store {
         project.charts.retain(|c| !removed_charts.contains(&c.id));
         project.folders.retain(|f| !doomed.contains(&f.id));
         self.persist_project(&mut project)?;
+        self.remove_unreferenced_caches(&cache_ids);
         Ok(json!({ "deleted": folder_id, "removedFolders": doomed.len(), "removedCharts": removed_charts.len() }))
     }
 
@@ -563,6 +668,7 @@ impl Store {
         let _g = self.lock.lock().unwrap();
         let mut project = self.load_project(project_id)?;
         let before = project.charts.len();
+        let cache_ids = self.read_chart_raw(&project, chart_id).map(|doc| doc_cache_ids(&doc)).unwrap_or_default();
         project.charts.retain(|c| c.id != chart_id);
         if project.charts.len() == before {
             return Err(format!("图表不存在: {chart_id}"));
@@ -572,6 +678,7 @@ impl Store {
             fs::remove_file(&path).map_err(|e| format!("删除图表文件失败: {e}"))?;
         }
         self.persist_project(&mut project)?;
+        self.remove_unreferenced_caches(&cache_ids);
         Ok(json!({ "deleted": chart_id }))
     }
 
@@ -603,6 +710,7 @@ impl Store {
                 obj.insert("updatedAt".into(), json!(now));
                 obj.insert("revision".into(), json!(0));
             }
+            duplicate_dataset_caches(&self_ctx.root, &mut doc, now);
             write_json(&self_ctx.chart_file(project_id, &new_chart_id), &doc)?;
             project.charts.push(ChartNode { id: new_chart_id, name: chart.name, parent_id: Some(new_folder_id.clone()) });
         }
@@ -637,37 +745,7 @@ impl Store {
                 }
                 // Cached large datasets: give the copy its own cache directory so refreshing or
                 // deleting one chart never breaks the other's raw/downsample data.
-                if let Some(datasets) = doc.get_mut("datasets").and_then(Value::as_array_mut) {
-                    for ds in datasets {
-                        let old_cache = ds.get("cacheId").and_then(Value::as_str).map(str::to_string);
-                        if let Some(old_cache) = old_cache {
-                            let src = self.root.join("datasets").join(&old_cache);
-                            if src.is_dir() {
-                                let new_cache = new_id("ds");
-                                let dst = self.root.join("datasets").join(&new_cache);
-                                if copy_dir_all(&src, &dst).is_ok() {
-                                    if let Some(obj) = ds.as_object_mut() {
-                                        obj.insert("cacheId".into(), json!(new_cache));
-                                    }
-                                    // Stamp the copied cache with its new identity so LRU sees it as recent.
-                                    let meta_path = dst.join("meta.json");
-                                    if let Ok(raw) = fs::read_to_string(&meta_path) {
-                                        if let Ok(mut meta) = serde_json::from_str::<Value>(&raw) {
-                                            if let Some(m) = meta.as_object_mut() {
-                                                m.insert("id".into(), json!(new_cache));
-                                                m.insert("score".into(), json!(now));
-                                                m.insert("updatedAt".into(), json!(now));
-                                            }
-                                            if let Ok(bytes) = serde_json::to_vec(&meta) {
-                                                let _ = fs::write(&meta_path, bytes);
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+                duplicate_dataset_caches(&self.root, &mut doc, now);
                 write_json(&self.chart_file(project_id, &new_chart_id), &doc)?;
                 let node = ChartNode { id: new_chart_id, name: format!("{} 副本", source.name), parent_id: target_parent.map(|s| s.to_string()) };
                 project.charts.push(node.clone());
@@ -750,6 +828,17 @@ mod tests {
 
     fn ids(v: &Value) -> (String, String) {
         (v["id"].as_str().unwrap().to_string(), v["name"].as_str().unwrap().to_string())
+    }
+
+    fn seed_cache(root: &std::path::Path, id: &str) {
+        let pages = root.join("datasets").join(id).join("pages");
+        fs::create_dir_all(&pages).unwrap();
+        fs::write(pages.join("000000.json"), r#"{"xValues":["a","b"],"values":[1,2]}"#).unwrap();
+        fs::write(
+            root.join("datasets").join(id).join("meta.json"),
+            serde_json::to_vec(&json!({ "id": id, "name": "订单", "fetchedCount": 2, "pages": 1, "done": true, "pageSize": 2000, "strategy": "offset" })).unwrap(),
+        )
+        .unwrap();
     }
 
     #[test]
@@ -877,6 +966,98 @@ mod tests {
         // original untouched
         let orig = store.read_chart(&pid, &chart).unwrap();
         assert_eq!(orig["datasets"][0]["cacheId"], old_cache);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn copy_folder_duplicates_cached_datasets() {
+        let (store, dir) = temp_store();
+        let pid = store.create_project("P").unwrap()["id"].as_str().unwrap().to_string();
+        let folder = store.create_folder(&pid, None, "F").unwrap();
+        let fid = folder["id"].as_str().unwrap().to_string();
+        // a dataset cache that belongs to a chart inside the folder
+        let old_cache = "dsfoldercache1";
+        let pages = dir.join("datasets").join(old_cache).join("pages");
+        fs::create_dir_all(&pages).unwrap();
+        fs::write(pages.join("000000.json"), r#"{"xValues":["a","b"],"values":[1,2]}"#).unwrap();
+        fs::write(
+            dir.join("datasets").join(old_cache).join("meta.json"),
+            serde_json::to_vec(&json!({ "id": old_cache, "name": "订单", "fetchedCount": 2, "pages": 1, "done": true, "pageSize": 2000, "strategy": "offset" })).unwrap(),
+        )
+        .unwrap();
+        let doc = json!({
+            "kind": "line", "title": "T",
+            "datasets": [
+                { "name": "订单", "xValues": ["a", "b"], "values": [1, 2], "cacheId": old_cache, "fetchedRows": 2, "displayMode": "downsample" },
+                { "name": "内存数据", "xValues": ["a", "b"], "values": [3, 4] }
+            ]
+        });
+        let chart = store.create_chart(&pid, Some(&fid), "图", Some("line"), Some(doc)).unwrap()["id"].as_str().unwrap().to_string();
+        let copied = store.copy_node(&pid, "folder", &fid, None).unwrap();
+        let new_folder = copied["node"]["id"].as_str().unwrap().to_string();
+        let project = store.get_project(&pid).unwrap();
+        let copy_chart = project["charts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["parentId"].as_str() == Some(new_folder.as_str()))
+            .expect("copied folder should contain a copied chart")["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let copy_doc = store.read_chart(&pid, &copy_chart).unwrap();
+        let new_cache = copy_doc["datasets"][0]["cacheId"].as_str().unwrap().to_string();
+        assert_ne!(new_cache, old_cache, "folder copy must not share the original cache id");
+        assert_eq!(copy_doc["datasets"][0]["xValues"][1], "b", "copy keeps the display snapshot");
+        assert!(copy_doc["datasets"][1].get("cacheId").is_none(), "datasets without a cache stay untouched");
+        let new_pages = dir.join("datasets").join(&new_cache).join("pages").join("000000.json");
+        assert!(new_pages.is_file(), "folder copy must duplicate the page files");
+        let meta: Value = serde_json::from_str(&fs::read_to_string(dir.join("datasets").join(&new_cache).join("meta.json")).unwrap()).unwrap();
+        assert_eq!(meta["id"], new_cache);
+        assert_eq!(meta["fetchedCount"], 2);
+        // original chart and its cache are untouched
+        let orig = store.read_chart(&pid, &chart).unwrap();
+        assert_eq!(orig["datasets"][0]["cacheId"], old_cache);
+        assert!(dir.join("datasets").join(old_cache).join("pages").join("000000.json").is_file());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn delete_chart_removes_cache_but_keeps_shared_cache() {
+        let (store, dir) = temp_store();
+        let pid = store.create_project("P").unwrap()["id"].as_str().unwrap().to_string();
+        let shared = "dssharedcache1";
+        seed_cache(&dir, shared);
+        let doc = json!({ "kind": "line", "title": "T", "datasets": [{ "name": "S", "cacheId": shared, "xValues": ["a"], "values": [1] }] });
+        // legacy copies may still share one cacheId: deleting one chart must keep the cache
+        let c1 = store.create_chart(&pid, None, "副本1", Some("line"), Some(doc.clone())).unwrap()["id"].as_str().unwrap().to_string();
+        let c2 = store.create_chart(&pid, None, "副本2", Some("line"), Some(doc)).unwrap()["id"].as_str().unwrap().to_string();
+        store.delete_chart(&pid, &c1).unwrap();
+        assert!(dir.join("datasets").join(shared).join("meta.json").is_file(), "cache still referenced by c2 must stay");
+        store.delete_chart(&pid, &c2).unwrap();
+        assert!(!dir.join("datasets").join(shared).exists(), "last reference deleted -> cache dir removed");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn delete_folder_and_project_remove_dataset_caches() {
+        let (store, dir) = temp_store();
+        let pid = store.create_project("P").unwrap()["id"].as_str().unwrap().to_string();
+        let folder = store.create_folder(&pid, None, "F").unwrap();
+        let fid = folder["id"].as_str().unwrap().to_string();
+        let folder_cache = "dsfolderdel1";
+        seed_cache(&dir, folder_cache);
+        let doc = json!({ "kind": "line", "title": "T", "datasets": [{ "name": "S", "cacheId": folder_cache, "xValues": ["a"], "values": [1] }] });
+        store.create_chart(&pid, Some(&fid), "图1", Some("line"), Some(doc)).unwrap();
+        store.delete_folder(&pid, &fid).unwrap();
+        assert!(!dir.join("datasets").join(folder_cache).exists(), "deleting a folder removes caches of its charts");
+
+        let project_cache = "dsprojectdel1";
+        seed_cache(&dir, project_cache);
+        let doc2 = json!({ "kind": "line", "title": "T2", "datasets": [{ "name": "S", "cacheId": project_cache, "xValues": ["a"], "values": [1] }] });
+        store.create_chart(&pid, None, "图2", Some("line"), Some(doc2)).unwrap();
+        store.delete_project(&pid).unwrap();
+        assert!(!dir.join("datasets").join(project_cache).exists(), "deleting a project removes caches of its charts");
         let _ = fs::remove_dir_all(dir);
     }
 }

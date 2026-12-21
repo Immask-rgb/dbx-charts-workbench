@@ -1329,6 +1329,11 @@
     }
     ds.error = undefined;
     refreshingId = ds.id;
+    const oldCacheId = ds.cacheId;
+    const dropOldCache = () => {
+      // Inline refresh replaces a previous paged cache with inline rows; release the stale cache dir.
+      if (oldCacheId) void call("datasets/delete", { datasetId: oldCacheId }, 10000).catch(() => {});
+    };
     try {
       const baseSql = baseSqlFor(ds, conn);
       if (!baseSql) throw new Error(ds.mode === "table" ? "请填写表名" : "请填写只读 SQL");
@@ -1342,6 +1347,7 @@
         Object.assign(ds, updated, { cacheId: null, totalRows: updated.rows, fetchedRows: updated.rows, displayMode: undefined, fetchStrategy: "", sortKey: "", pageSize: undefined });
         ds.error = undefined;
         onChartChanged();
+        dropOldCache();
         if (result.truncated) toast(`已取数 ${ds.rows} 行（K 线图单次最多 ${inlineLimit} 行，已截断；可缩小数据范围）`);
         else toast(`已刷新数据集「${ds.name}」· ${ds.rows} 行`);
         refreshingId = null;
@@ -1354,6 +1360,7 @@
         Object.assign(ds, updated, { cacheId: null, totalRows: updated.rows, fetchedRows: updated.rows, displayMode: undefined, fetchStrategy: "", sortKey: "", pageSize: undefined });
         ds.error = undefined;
         onChartChanged();
+        dropOldCache();
         toast(result.truncated ? `已取数 ${ds.rows} 行（达到 5000 行宿主上限，已截断；可去掉 SQL 里的 LIMIT 改用自动分页）` : `已刷新数据集「${ds.name}」· ${ds.rows} 行`);
         refreshingId = null;
         return;
@@ -1377,6 +1384,7 @@
         Object.assign(ds, updated, { cacheId: null, totalRows: total, fetchedRows: updated.rows, displayMode: undefined, fetchStrategy: "", sortKey: "", pageSize: undefined });
         ds.error = undefined;
         onChartChanged();
+        dropOldCache();
         if (result.truncated) toast(`已取数 ${ds.rows} 行（达到单次上限 ${inlineLimit} 行，已截断；宿主单次最多 5000 行，可在卡片调整行数上限或重新取数走分页）`);
         else toast(`已刷新数据集「${ds.name}」· ${ds.rows} 行`);
         refreshingId = null;
