@@ -200,6 +200,12 @@
               显示缩放工具条（滚轮 / 拖动缩放）
             </label>
           {/if}
+          {#if ["line", "area", "bar", "scatter", "combo"].includes(chart.kind)}
+            <label class="check">
+              <input type="checkbox" checked={chart.errorBars === true} onchange={(e) => { chart.errorBars = e.currentTarget.checked; onChanged(); }} />
+              显示误差棒（± 误差列，需在数据源卡片选择「误差列」）
+            </label>
+          {/if}
           {#if chart.kind === "bar" || chart.kind === "hbar"}
             <div class="type-box">
               <div class="type-title">柱形样式</div>
@@ -331,6 +337,51 @@
                 <div class="field"><label for="cfg-radar-area">填充透明度</label><input id="cfg-radar-area" class="input" type="number" min="0" max="0.8" step="0.05" value={chart.radarArea ?? 0.18} onchange={(e) => { const v = Number(e.currentTarget.value); chart.radarArea = Number.isFinite(v) ? Math.min(0.8, Math.max(0, v)) : 0.18; onChanged(); }} /></div>
               </div>
               <p class="hint" style="margin:2px 0 0">以 X 列作为指标名称、Y 列作为数值，每个数据源为一个系列。</p>
+            </div>
+          {/if}
+          {#if chart.kind === "heatmap"}
+            <div class="type-box">
+              <div class="type-title">热力图</div>
+              <div class="field-row">
+                <div class="field"><label for="cfg-heat-palette">色带</label>
+                  <select id="cfg-heat-palette" class="select" value={String(chart.heatPalette ?? 0)} onchange={(e) => { chart.heatPalette = Number(e.currentTarget.value) || 0; onChanged(); }}>
+                    <option value="0">蓝</option><option value="1">绿</option><option value="2">橙红</option>
+                  </select>
+                </div>
+                <div class="field"><label for="cfg-heat-min">最小值（留空自动）</label><input id="cfg-heat-min" class="input" type="number" step="any" value={chart.heatMin ?? ""} placeholder="自动" onchange={(e) => { const v = Number(e.currentTarget.value); chart.heatMin = e.currentTarget.value !== "" && Number.isFinite(v) ? v : null; onChanged(); }} /></div>
+                <div class="field"><label for="cfg-heat-max">最大值（留空自动）</label><input id="cfg-heat-max" class="input" type="number" step="any" value={chart.heatMax ?? ""} placeholder="自动" onchange={(e) => { const v = Number(e.currentTarget.value); chart.heatMax = e.currentTarget.value !== "" && Number.isFinite(v) ? v : null; onChanged(); }} /></div>
+              </div>
+              <label class="check"><input type="checkbox" checked={chart.heatLabels === true} onchange={(e) => { chart.heatLabels = e.currentTarget.checked; onChanged(); }} /> 显示单元格数值</label>
+              <p class="hint" style="margin:2px 0 0">使用第一个数据集：X 列 = X 类别，Y 列 = 数值，数据源卡片选择「Y 类别字段（热力）」；相同 (X, Y) 的数值会累加。</p>
+            </div>
+          {/if}
+          {#if chart.kind === "kline"}
+            <div class="type-box">
+              <div class="type-title">K 线图</div>
+              <div class="field-row">
+                <div class="field"><label for="cfg-kline-colors">涨跌配色</label>
+                  <select id="cfg-kline-colors" class="select" value={chart.klineColors === "us" ? "us" : "cn"} onchange={(e) => { chart.klineColors = e.currentTarget.value as "cn" | "us"; onChanged(); }}>
+                    <option value="cn">红涨绿跌</option><option value="us">绿涨红跌</option>
+                  </select>
+                </div>
+                <div class="field"><label>均线</label>
+                  <label class="check" style="margin-top:6px"><input type="checkbox" checked={chart.klineMA === true} onchange={(e) => { chart.klineMA = e.currentTarget.checked; onChanged(); }} /> 显示 MA5 / MA10 / MA20</label>
+                </div>
+              </div>
+              <p class="hint" style="margin:2px 0 0">使用第一个数据集：X 列为时间 / 类别，数据源卡片选择开盘 / 最高 / 最低 / 收盘四列；K 线单次最多取 5000 行（不分页）。</p>
+            </div>
+          {/if}
+          {#if chart.kind === "pareto"}
+            <div class="type-box">
+              <div class="type-title">帕累托图</div>
+              <p class="hint" style="margin:0">使用第一个数据集：按 Y 值从高到低排列柱状图，并叠加 0–100% 累计占比折线（右轴）；可在基础配置开启数据标签显示数值与累计百分比。</p>
+            </div>
+          {/if}
+          {#if chart.kind === "waterfall"}
+            <div class="type-box">
+              <div class="type-title">瀑布图</div>
+              <label class="check"><input type="checkbox" checked={chart.waterfallTotal !== false} onchange={(e) => { chart.waterfallTotal = e.currentTarget.checked; onChanged(); }} /> 末尾显示「总计」柱</label>
+              <p class="hint" style="margin:2px 0 0">使用第一个数据集：每个 Y 值作为增减量（正数绿色、负数红色），按 X 顺序累计；可在基础配置开启数据标签显示增减量。</p>
             </div>
           {/if}
           {#if chart.kind === "scatter"}
@@ -472,8 +523,44 @@
                 </select>
               </label>
             </div>
-            {#if chart.kind === "combo" || chart.kind === "bubble"}
+            {#if chart.kind === "combo" || chart.kind === "bubble" || chart.kind === "heatmap" || chart.kind === "kline" || (chart.errorBars === true && ["line", "area", "bar", "scatter", "combo"].includes(chart.kind))}
               <div class="ds-map ds-kind-map">
+                {#if chart.kind === "kline"}
+                  {#each [["open", "开盘"], ["high", "最高"], ["low", "最低"], ["close", "收盘"]] as [kfKey, kfLabel]}
+                    <label>{kfLabel}
+                      <select
+                        value={(ds.klineFields as any)?.[kfKey] ?? ""}
+                        onchange={(e) => {
+                          const v = e.currentTarget.value;
+                          const next = { ...(ds.klineFields || {}) };
+                          (next as any)[kfKey] = v || undefined;
+                          ds.klineFields = next;
+                          onChanged();
+                          if (v) onRefresh(ds);
+                        }}
+                      >
+                        <option value="">请选择…</option>
+                        {#each ds.columns as col}<option value={col}>{col}</option>{/each}
+                      </select>
+                    </label>
+                  {/each}
+                {/if}
+                {#if chart.kind === "heatmap"}
+                  <label>Y 类别字段（热力）
+                    <select value={ds.heatYField ?? ""} onchange={(e) => { const v = e.currentTarget.value; ds.heatYField = v || undefined; onChanged(); if (v) onRefresh(ds); }}>
+                      <option value="">请选择…</option>
+                      {#each ds.columns as col}<option value={col}>{col}</option>{/each}
+                    </select>
+                  </label>
+                {/if}
+                {#if chart.errorBars === true && ["line", "area", "bar", "scatter", "combo"].includes(chart.kind)}
+                  <label>误差列（±）
+                    <select value={ds.errField ?? ""} onchange={(e) => { const v = e.currentTarget.value; ds.errField = v || undefined; onChanged(); if (v) onRefresh(ds); }}>
+                      <option value="">（无）</option>
+                      {#each ds.columns as col}<option value={col}>{col}</option>{/each}
+                    </select>
+                  </label>
+                {/if}
                 {#if chart.kind === "combo"}
                   <label>系列类型
                     <select value={ds.seriesKind ?? (dsi === 0 ? "bar" : "line")} onchange={(e) => { ds.seriesKind = e.currentTarget.value as "line" | "bar" | "area" | "scatter"; onChanged(); }}>

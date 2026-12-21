@@ -9,7 +9,7 @@ export const RESULT_VIEW_ID = "io.github.immask-rgb.dbx-charts-workbench.result"
 export const WORKSPACE_DB_TYPE = "dbx-charts-workspace";
 
 export interface ChartTypeInfo {
-  kind: ChartKind | "heatmap";
+  kind: ChartKind;
   label: string;
   desc: string;
   coming?: boolean;
@@ -27,7 +27,10 @@ export const CHART_TYPES: ChartTypeInfo[] = [
   { kind: "boxplot", label: "箱线图", desc: "分布 / 四分位 / 离群" },
   { kind: "histogram", label: "直方图", desc: "数值频数分布" },
   { kind: "radar", label: "雷达图", desc: "多指标评估" },
-  { kind: "heatmap", label: "热力图", desc: "密度 / 二维分布（后续版本）", coming: true },
+  { kind: "heatmap", label: "热力图", desc: "二维矩阵 / 强度分布" },
+  { kind: "kline", label: "K 线图", desc: "开盘 / 最高 / 最低 / 收盘" },
+  { kind: "pareto", label: "帕累托图", desc: "降序柱 + 累计占比" },
+  { kind: "waterfall", label: "瀑布图", desc: "增减构成 / 累计变化" },
 ];
 
 export const KIND_LABELS: Record<string, string> = {
@@ -41,6 +44,10 @@ export const KIND_LABELS: Record<string, string> = {
   boxplot: "箱线图",
   histogram: "直方图",
   radar: "雷达图",
+  heatmap: "热力图",
+  kline: "K 线图",
+  pareto: "帕累托图",
+  waterfall: "瀑布图",
   pie: "饼图 / 环图",
 };
 
@@ -81,6 +88,13 @@ export function kindIcon(kind: string | undefined): string {
       return "fa-solid fa-chart-simple";
     case "radar":
       return "fa-solid fa-bullseye";
+    case "heatmap":
+      return "fa-solid fa-table-columns";
+    case "kline":
+      return "fa-solid fa-chart-line";
+    case "pareto":
+    case "waterfall":
+      return "fa-solid fa-chart-simple";
     case "pie":
       return "fa-solid fa-chart-pie";
     case "area":
@@ -226,6 +240,34 @@ export function datasetFromQuery(
   const sizeField = prev?.sizeField && columns.includes(prev.sizeField) ? prev.sizeField : "";
   const si = sizeField ? columns.indexOf(sizeField) : -1;
   const sizeValues = si >= 0 ? rows.map((r) => (Array.isArray(r) ? toNumber(r[si]) : null)) : [];
+  const cellText = (v: any) => {
+    if (v === null || v === undefined) return null;
+    return typeof v === "object" ? JSON.stringify(v) : (v as string | number);
+  };
+  // Heatmap: Y category column (X category = xField, numeric value = yField)
+  const heatYField = prev?.heatYField && columns.includes(prev.heatYField) ? prev.heatYField : "";
+  const hyi = heatYField ? columns.indexOf(heatYField) : -1;
+  const heatYValues = hyi >= 0 ? rows.map((r) => cellText(Array.isArray(r) ? r[hyi] : null)) : [];
+  // K-line: OHLC columns
+  const kf = prev?.klineFields || {};
+  const kcol = (name?: string) => (name && columns.includes(name) ? columns.indexOf(name) : -1);
+  const kOpen = kcol(kf.open);
+  const kHigh = kcol(kf.high);
+  const kLow = kcol(kf.low);
+  const kClose = kcol(kf.close);
+  const klineValues =
+    kOpen >= 0 && kHigh >= 0 && kLow >= 0 && kClose >= 0
+      ? {
+          open: rows.map((r) => toNumber(Array.isArray(r) ? r[kOpen] : null)),
+          high: rows.map((r) => toNumber(Array.isArray(r) ? r[kHigh] : null)),
+          low: rows.map((r) => toNumber(Array.isArray(r) ? r[kLow] : null)),
+          close: rows.map((r) => toNumber(Array.isArray(r) ? r[kClose] : null)),
+        }
+      : undefined;
+  // Error bars: ± error column
+  const errField = prev?.errField && columns.includes(prev.errField) ? prev.errField : "";
+  const ei = errField ? columns.indexOf(errField) : -1;
+  const errValues = ei >= 0 ? rows.map((r) => toNumber(Array.isArray(r) ? r[ei] : null)) : [];
   return {
     id: prev?.id ?? uid("ds"),
     name: prev?.name || name,
@@ -248,6 +290,11 @@ export function datasetFromQuery(
     values,
     sizeField: sizeField || undefined,
     sizeValues,
+    heatYField: heatYField || undefined,
+    heatYValues,
+    klineValues,
+    errField: errField || undefined,
+    errValues,
     error: undefined,
   };
 }
@@ -1237,9 +1284,10 @@ export function buildOption(doc: ChartDoc): any {
   const legendPos = doc.legendPos === "bottom" ? "bottom" : "top";
   const showLabels = doc.dataLabels === true;
   const axisText = { color: AXIS_TEXT, fontSize: 10 };
-  const cartesianKinds = new Set(["line", "area", "bar", "hbar", "scatter", "bubble", "combo", "boxplot", "histogram"]);
+  const cartesianKinds = new Set(["line", "area", "bar", "hbar", "scatter", "bubble", "combo", "boxplot", "histogram", "heatmap", "kline", "pareto", "waterfall"]);
+  const zoomKinds = new Set(["line", "area", "bar", "hbar", "scatter", "bubble", "combo", "boxplot", "histogram", "kline", "pareto", "waterfall"]);
   const isCartesian = cartesianKinds.has(doc.kind);
-  const zoomOn = doc.zoom === true && isCartesian;
+  const zoomOn = doc.zoom === true && zoomKinds.has(doc.kind);
 
   // ------------------------------------------------------------------ pie
   if (doc.kind === "pie") {
@@ -1430,6 +1478,58 @@ export function buildOption(doc: ChartDoc): any {
   const labelTop = { show: showLabels, position: "top", fontSize: 10, color: "#4E5969", formatter: percentAxis ? "{c}%" : "{c}" };
   const labelRight = { show: showLabels, position: "right", fontSize: 10, color: "#4E5969", formatter: percentAxis ? "{c}%" : "{c}" };
 
+  // Error bars (± error column) as a custom series: vertical line with caps per datum.
+  const errorBarKinds = new Set(["line", "area", "bar", "scatter", "combo"]);
+  function errorBarSeries(xMode: "category" | "value", axisIndexFor: (di: number) => number): any[] {
+    if (doc.errorBars !== true || !errorBarKinds.has(doc.kind)) return [];
+    const catIndex = new Map<string, number>();
+    categories.forEach((c, idx) => catIndex.set(categoryKey(c), idx));
+    const out: any[] = [];
+    const color = "#4E5969";
+    doc.datasets.forEach((ds, di) => {
+      const errs = ds.errValues || [];
+      if (!errs.length || !errs.some((v) => v !== null)) return;
+      const xs = ds.xValues || [];
+      const ys = ds.values || [];
+      const data: any[] = [];
+      for (let k = 0; k < xs.length; k += 1) {
+        const y = toNumber(ys[k]);
+        const e = toNumber(errs[k]);
+        if (y === null || e === null) continue;
+        const xv = xMode === "value" ? toNumber(xs[k]) : catIndex.get(categoryKey(xs[k]));
+        if (xv === null || xv === undefined) continue;
+        data.push([xv, y, Math.abs(e)]);
+      }
+      if (!data.length) return;
+      out.push({
+        name: `${ds.name} · 误差`,
+        type: "custom",
+        yAxisIndex: axisIndexFor(di),
+        silent: true,
+        z: 8,
+        encode: { x: 0, y: 1 },
+        data,
+        renderItem: (params: any, api: any) => {
+          const xv = api.value(0);
+          const yv = api.value(1);
+          const ev = api.value(2);
+          const hi = api.coord([xv, yv + ev]);
+          const lo = api.coord([xv, yv - ev]);
+          const half = 4;
+          return {
+            type: "group",
+            children: [
+              { type: "line", shape: { x1: hi[0], y1: hi[1], x2: lo[0], y2: lo[1] }, style: { stroke: color, lineWidth: 1.2 } },
+              { type: "line", shape: { x1: hi[0] - half, y1: hi[1], x2: hi[0] + half, y2: hi[1] }, style: { stroke: color, lineWidth: 1.2 } },
+              { type: "line", shape: { x1: lo[0] - half, y1: lo[1], x2: lo[0] + half, y2: lo[1] }, style: { stroke: color, lineWidth: 1.2 } },
+            ],
+          };
+        },
+      });
+    });
+    return out;
+  }
+
   // ---------------------------------------------------------------- scatter
   if (doc.kind === "scatter") {
     const series: any[] = doc.datasets.map((ds, i) => {
@@ -1496,6 +1596,9 @@ export function buildOption(doc: ChartDoc): any {
         extraLegend.push(outName);
       }
     }
+    const eb = errorBarSeries("value", (di) => (dualActive && di === 1 ? 1 : 0));
+    series.push(...eb);
+    extraLegend.push(...eb.map((s) => s.name));
     const xAxis = valueAxis({ name: doc.xName, nameGap: 28, splitLine: { show: grid, lineStyle: { color: SPLIT_LINE } } });
     const yAxis: any[] = [valueAxis()];
     if (dualActive) {
@@ -1582,10 +1685,13 @@ export function buildOption(doc: ChartDoc): any {
         });
       }
     });
+    const eb = errorBarSeries("category", (di) => (doc.datasets[di]?.yAxis === "right" || (!doc.datasets[di]?.yAxis && doc.dual && di === 1) ? 1 : 0));
+    series.push(...eb);
+    const ebNames = eb.map((s) => s.name);
     const rightDs = doc.datasets.find((d, i) => d.yAxis === "right" || (!d.yAxis && doc.dual && i === 1));
     const yAxis: any[] = [valueAxis()];
     if (dualActive) yAxis.push(valueAxis({ position: "right", name: rightDs?.yField || "", splitLine: { show: false } }));
-    return { ...base, ...zoomOption, xAxis: categoryAxis(), yAxis, series };
+    return { ...base, legend: legendBase(doc, ebNames), ...zoomOption, xAxis: categoryAxis(), yAxis, series };
   }
 
   // ------------------------------------------------------------- boxplot
@@ -1689,6 +1795,318 @@ export function buildOption(doc: ChartDoc): any {
     };
   }
 
+  // ------------------------------------------------------------- heatmap
+  if (doc.kind === "heatmap") {
+    const ds = doc.datasets[0];
+    const xs = ds?.xValues || [];
+    const ys = ds?.values || [];
+    const hys = ds?.heatYValues || [];
+    const xCats: string[] = [];
+    const yCats: string[] = [];
+    const xi = new Map<string, number>();
+    const yi = new Map<string, number>();
+    const cells = new Map<string, { x: number; y: number; v: number }>();
+    for (let k = 0; k < xs.length; k += 1) {
+      const xv = xs[k];
+      const yv = hys[k];
+      const val = toNumber(ys[k]);
+      if (xv === null || xv === undefined || yv === null || yv === undefined || val === null) continue;
+      const xk = String(xv);
+      const yk = String(yv);
+      if (!xi.has(xk)) {
+        xi.set(xk, xCats.length);
+        xCats.push(xk);
+      }
+      if (!yi.has(yk)) {
+        yi.set(yk, yCats.length);
+        yCats.push(yk);
+      }
+      const key = `${xk}\u0001${yk}`;
+      const prevCell = cells.get(key);
+      cells.set(key, { x: xi.get(xk)!, y: yi.get(yk)!, v: Math.round(((prevCell?.v ?? 0) + val) * 1e6) / 1e6 });
+    }
+    const cellVals = [...cells.values()].map((c) => c.v);
+    const autoMin = cellVals.length ? Math.min(...cellVals) : 0;
+    const autoMax = cellVals.length ? Math.max(...cellVals) : 1;
+    const minV = doc.heatMin !== null && doc.heatMin !== undefined && Number.isFinite(Number(doc.heatMin)) ? Number(doc.heatMin) : autoMin;
+    const maxV = doc.heatMax !== null && doc.heatMax !== undefined && Number.isFinite(Number(doc.heatMax)) ? Number(doc.heatMax) : autoMax;
+    const heatRamps = [
+      ["#E8F3FF", "#94BFFF", "#165DFF", "#0E2F8A"],
+      ["#E8FFEA", "#7BE188", "#00B42A", "#0A5C1F"],
+      ["#FFF3E8", "#FFB65C", "#FF7D00", "#B83280"],
+    ];
+    const ramp = heatRamps[Math.abs(Number(doc.heatPalette ?? 0)) % heatRamps.length];
+    const data = [...cells.values()].map((c) => [c.x, c.y, c.v]);
+    const showHeatLabels = doc.heatLabels === true;
+    const series =
+      ds && data.length
+        ? [
+            {
+              name: ds.name,
+              type: "heatmap",
+              data,
+              label: { show: showHeatLabels, fontSize: 10, color: "#1D2129", formatter: (p: any) => String(p.value[2]) },
+              itemStyle: { borderColor: "#fff", borderWidth: 1, borderRadius: 2 },
+              emphasis: { itemStyle: { borderColor: "#1D2129", borderWidth: 1 } },
+            },
+          ]
+        : [];
+    return {
+      ...base,
+      legend: { show: false },
+      grid: { ...base.grid, right: 80, top: 44, bottom: legendPos === "bottom" ? 68 : 54, left: 74 },
+      tooltip: {
+        ...tooltipBase("item"),
+        formatter: (p: any) => {
+          const v = p.value || [];
+          return `${xCats[v[0]] ?? ""} / ${yCats[v[1]] ?? ""}: <b>${v[2]}</b>`;
+        },
+      },
+      xAxis: categoryAxis({ data: xCats }),
+      yAxis: [
+        categoryAxis({
+          data: yCats,
+          name: ds?.heatYField || "Y 类别",
+          nameGap: 52,
+          axisLabel: { ...axisText, hideOverlap: true },
+          splitLine: { show: false },
+        }),
+      ],
+      visualMap: {
+        min: minV,
+        max: maxV === minV ? minV + 1 : maxV,
+        calculable: true,
+        orient: "vertical",
+        right: 4,
+        top: "middle",
+        itemWidth: 10,
+        itemHeight: 90,
+        textStyle: { color: AXIS_TEXT, fontSize: 10 },
+        inRange: { color: ramp },
+        precision: 2,
+      },
+      series,
+    };
+  }
+
+  // ---------------------------------------------------------------- kline
+  if (doc.kind === "kline") {
+    const ds = doc.datasets[0];
+    const xs = ds?.xValues || [];
+    const kv = ds?.klineValues;
+    const data: any[] = [];
+    if (kv) {
+      for (let k = 0; k < xs.length; k += 1) {
+        const o = toNumber(kv.open?.[k]);
+        const h = toNumber(kv.high?.[k]);
+        const l = toNumber(kv.low?.[k]);
+        const c = toNumber(kv.close?.[k]);
+        if (o === null || h === null || l === null || c === null) data.push("-");
+        else data.push([o, c, l, h]);
+      }
+    }
+    const cn = doc.klineColors !== "us";
+    const upColor = cn ? "#F53F3F" : "#00B42A";
+    const downColor = cn ? "#00B42A" : "#F53F3F";
+    const cats = xs.map((x) => (x === null || x === undefined ? "" : String(x)));
+    const series: any[] = [];
+    if (data.length) {
+      series.push({
+        name: ds?.name || "K 线",
+        type: "candlestick",
+        data,
+        barMaxWidth: 14,
+        itemStyle: { color: upColor, color0: downColor, borderColor: upColor, borderColor0: downColor },
+      });
+    }
+    if (doc.klineMA && kv) {
+      const closes = kv.close.map((v) => toNumber(v));
+      const mas: Array<[number, string]> = [
+        [5, "#165DFF"],
+        [10, "#FF7D00"],
+        [20, "#7C3AED"],
+      ];
+      for (const [n, color] of mas) {
+        if (closes.length < n) continue;
+        const ma: (number | null)[] = closes.map((_, k) => {
+          if (k < n - 1) return null;
+          let s = 0;
+          let cnt = 0;
+          for (let j = k - n + 1; j <= k; j += 1) {
+            const v = closes[j];
+            if (v !== null) {
+              s += v;
+              cnt += 1;
+            }
+          }
+          return cnt === n ? Math.round((s / n) * 1e4) / 1e4 : null;
+        });
+        series.push({
+          name: `MA${n}`,
+          type: "line",
+          data: ma,
+          smooth: true,
+          showSymbol: false,
+          symbol: "none",
+          lineStyle: { width: 1.2, color },
+          itemStyle: { color },
+          emphasis: { disabled: true },
+        });
+      }
+    }
+    const maNames = series.filter((s) => s.type === "line").map((s) => s.name);
+    return {
+      ...base,
+      ...zoomOption,
+      legend: legendBase(doc, maNames),
+      xAxis: categoryAxis({ data: cats }),
+      yAxis: [valueAxis({ scale: true })],
+      series,
+    };
+  }
+
+  // --------------------------------------------------------------- pareto
+  if (doc.kind === "pareto") {
+    const ds = doc.datasets[0];
+    const xs = ds?.xValues || [];
+    const ys = ds?.values || [];
+    const rows: Array<{ name: string; v: number }> = [];
+    const idxMap = new Map<string, number>();
+    xs.forEach((x, k) => {
+      const v = toNumber(ys[k]);
+      if (v === null) return;
+      const name = x === null || x === undefined ? "" : String(x);
+      if (idxMap.has(name)) rows[idxMap.get(name)!].v += v;
+      else {
+        idxMap.set(name, rows.length);
+        rows.push({ name, v });
+      }
+    });
+    rows.sort((a, b) => b.v - a.v);
+    const total = rows.reduce((s, r) => s + Math.max(0, r.v), 0);
+    let acc = 0;
+    const cum = rows.map((r) => {
+      acc += Math.max(0, r.v);
+      return total > 0 ? Math.round((acc / total) * 1000) / 10 : 0;
+    });
+    const labels = rows.map((r) => r.name);
+    const series: any[] = [];
+    if (rows.length) {
+      series.push({
+        name: ds?.name || "数值",
+        type: "bar",
+        barMaxWidth: 34,
+        itemStyle: { borderRadius: [barRadius, barRadius, 0, 0] },
+        label: showLabels ? { show: true, position: "top", fontSize: 10, color: "#4E5969" } : { show: false },
+        data: rows.map((r) => r.v),
+      });
+      series.push({
+        name: "累计占比",
+        type: "line",
+        yAxisIndex: 1,
+        data: cum,
+        smooth: false,
+        showSymbol: rows.length <= 40,
+        symbolSize: 5,
+        lineStyle: { width: 2, color: "#FF7D00" },
+        itemStyle: { color: "#FF7D00" },
+        label: showLabels ? { show: true, position: "top", fontSize: 10, color: "#FF7D00", formatter: "{c}%" } : { show: false },
+      });
+    }
+    const yAxis: any[] = [valueAxis()];
+    yAxis.push(
+      valueAxis({
+        position: "right",
+        name: "累计占比",
+        nameGap: 42,
+        min: 0,
+        max: 100,
+        splitLine: { show: false },
+        axisLabel: { ...axisText, formatter: "{value}%" },
+      }),
+    );
+    return {
+      ...base,
+      legend: legendBase(doc, ["累计占比"]),
+      ...zoomOption,
+      xAxis: categoryAxis({
+        data: labels,
+        axisLabel: { ...axisText, interval: labels.length > 12 ? "auto" : 0, rotate: labels.length > 8 ? 30 : 0 },
+      }),
+      yAxis,
+      series,
+    };
+  }
+
+  // ------------------------------------------------------------ waterfall
+  if (doc.kind === "waterfall") {
+    const ds = doc.datasets[0];
+    const xs = ds?.xValues || [];
+    const ys = ds?.values || [];
+    interface WfStep {
+      name: string;
+      start: number;
+      end: number;
+      delta: number;
+      kind: "up" | "down" | "total";
+    }
+    const steps: WfStep[] = [];
+    let run = 0;
+    xs.forEach((x, k) => {
+      const v = toNumber(ys[k]);
+      if (v === null) return;
+      const name = x === null || x === undefined ? "" : String(x);
+      const start = run;
+      run = Math.round((run + v) * 1e6) / 1e6;
+      steps.push({ name, start, end: run, delta: v, kind: v >= 0 ? "up" : "down" });
+    });
+    if (doc.waterfallTotal !== false && steps.length) steps.push({ name: "总计", start: 0, end: run, delta: run, kind: "total" });
+    const baseData = steps.map((s) => Math.min(s.start, s.end));
+    const barData = steps.map((s) => ({
+      value: Math.round(Math.abs(s.end - s.start) * 1e6) / 1e6,
+      itemStyle: {
+        color: s.kind === "total" ? "#165DFF" : s.kind === "up" ? "#00B42A" : "#F53F3F",
+        borderRadius: [barRadius, barRadius, 0, 0],
+      },
+    }));
+    const labels = steps.map((s) => s.name);
+    const series: any[] = [];
+    if (steps.length) {
+      series.push({ name: "占位", type: "bar", stack: "total", silent: true, itemStyle: { color: "transparent" }, emphasis: { disabled: true }, tooltip: { show: false }, data: baseData });
+      series.push({
+        name: ds?.name || "增减",
+        type: "bar",
+        stack: "total",
+        barMaxWidth: 34,
+        label: showLabels ? { show: true, position: "top", fontSize: 10, color: "#4E5969", formatter: (p: any) => String(steps[p.dataIndex]?.delta ?? "") } : { show: false },
+        data: barData,
+      });
+    }
+    return {
+      ...base,
+      ...zoomOption,
+      legend: { show: false },
+      tooltip: hugeData
+        ? { show: false }
+        : {
+            ...tooltipBase("axis"),
+            formatter: (params: any) => {
+              const arr = Array.isArray(params) ? params : [params];
+              const hit = arr.find((p: any) => p.seriesType === "bar" && p.seriesName !== "占位");
+              const st = hit ? steps[hit.dataIndex] : undefined;
+              if (!st) return "";
+              return `${st.name}<br/>变化: <b>${st.delta}</b><br/>累计: <b>${st.end}</b>`;
+            },
+          },
+      xAxis: categoryAxis({
+        data: labels,
+        axisLabel: { ...axisText, interval: labels.length > 12 ? "auto" : 0, rotate: labels.length > 8 ? 30 : 0 },
+      }),
+      yAxis: [valueAxis()],
+      series,
+    };
+  }
+
   // --------------------------------------------------------- hbar / bar / line / area
   if (doc.kind === "hbar") {
     const series = doc.datasets.map((ds) => ({
@@ -1738,11 +2156,13 @@ export function buildOption(doc: ChartDoc): any {
       data,
     };
   });
+  const eb = errorBarSeries("category", (di) => (dualActive && di === 1 ? 1 : 0));
+  series.push(...eb);
   const yAxis: any[] = [valueAxis(percentAxis ? { max: 100, axisLabel: { ...axisText, formatter: "{value}%" } } : {})];
   if (dualActive) {
     yAxis.push(valueAxis({ position: "right", name: doc.datasets[1]?.yField || "", splitLine: { show: false } }));
   }
-  return { ...base, ...zoomOption, xAxis: categoryAxis(), yAxis, series };
+  return { ...base, legend: legendBase(doc, eb.map((s) => s.name)), ...zoomOption, xAxis: categoryAxis(), yAxis, series };
 }
 
 /** Validate the current configuration and describe what the test render will look like. */
@@ -1804,6 +2224,23 @@ export function validateChart(doc: ChartDoc): CheckItem[] {
     } else if (doc.kind === "combo") {
       const rightN = datasets.filter((d) => d.yAxis === "right").length || (doc.dual && datasets.length > 1 ? 1 : 0);
       ok(`图表类型：组合图（${datasets.length} 个系列，${rightN ? "启用右侧 Y 轴" : "单 Y 轴"}；系列类型在数据源卡片设置）`);
+    } else if (doc.kind === "heatmap") {
+      if (datasets.length > 1) warn("热力图只使用第一个数据集，其余数据集不会出现在图中");
+      if (!datasets[0]?.heatYField) warn("热力图尚未选择「Y 类别」字段：请在数据源卡片选择热力 Y 类别列");
+      else ok("图表类型：热力图（X 类别 × Y 类别 → 颜色强度，右侧 visualMap 色带）");
+    } else if (doc.kind === "kline") {
+      if (datasets.length > 1) warn("K 线图只使用第一个数据集，其余数据集不会出现在图中");
+      const d0 = datasets[0];
+      const kf = d0?.klineFields || {};
+      const miss = (["open", "high", "low", "close"] as const).filter((k) => !kf[k] || !d0?.columns?.includes(kf[k] as string));
+      if (miss.length) err("K 线图的字段映射不完整：请在数据源卡片选择开盘 / 最高 / 最低 / 收盘列");
+      else ok("图表类型：K 线图（开盘 / 最高 / 最低 / 收盘；可选 MA5/10/20 均线）");
+    } else if (doc.kind === "pareto") {
+      if (datasets.length > 1) warn("帕累托图只使用第一个数据集，其余数据集不会出现在图中");
+      ok("图表类型：帕累托图（按数值降序排列的柱 + 累计占比折线，右轴 0–100%）");
+    } else if (doc.kind === "waterfall") {
+      if (datasets.length > 1) warn("瀑布图只使用第一个数据集，其余数据集不会出现在图中");
+      ok("图表类型：瀑布图（每个数值作为增减量，绿色增加 / 红色减少；可显示总计）");
     } else {
       ok(`图表类型：${kindLabel(doc.kind)} · ${datasets.length} 个系列`);
     }
@@ -1816,7 +2253,7 @@ export function validateChart(doc: ChartDoc): CheckItem[] {
   }
 
   if (doc.dual) {
-    if (doc.kind === "pie" || doc.kind === "hbar" || doc.kind === "radar" || doc.kind === "histogram" || doc.kind === "boxplot") warn("当前图表类型不使用右侧 Y 轴（双 Y 轴在折线 / 面积 / 柱状 / 散点 / 组合图生效）");
+    if (["pie", "hbar", "radar", "histogram", "boxplot", "heatmap", "kline", "pareto", "waterfall"].includes(doc.kind)) warn("当前图表类型不使用右侧 Y 轴（双 Y 轴在折线 / 面积 / 柱状 / 散点 / 气泡 / 组合图生效）");
     else if (datasets.length < 2) warn(`已启用右侧 Y 轴，但当前只有 ${datasets.length} 个系列，第二条系列不存在`);
     else info(`双 Y 轴：第 2 个系列「${datasets[1].name}」映射到右轴`);
   }
@@ -1842,4 +2279,21 @@ export function downloadDataURL(url: string, filename: string) {
 /** File-name safe label for exported chart images. */
 export function safeFileName(name: string, fallback = "chart"): string {
   return (String(name || "").trim() || fallback).replace(/[\\/:*?"<>|]/g, "_").slice(0, 80);
+}
+
+/** Guess OHLC columns from common names (open/high/low/close, 开盘/最高/最低/收盘). */
+export function guessKlineFields(columns: string[]): { open?: string; high?: string; low?: string; close?: string } {
+  const cols = columns || [];
+  const find = (names: RegExp[], exclude: string[] = []) => {
+    for (const re of names) {
+      const hit = cols.find((c) => re.test(c) && !exclude.includes(c));
+      if (hit) return hit;
+    }
+    return undefined;
+  };
+  const open = find([/^open(_?price)?$/i, /开盘/, /^开/]);
+  const high = find([/^high(_?price)?$/i, /最高/, /^高/], [open || ""]);
+  const low = find([/^low(_?price)?$/i, /最低/, /^低/], [open || "", high || ""]);
+  const close = find([/^close(_?price)?$/i, /^adj\s*close$/i, /收盘/, /^收/], [open || "", high || "", low || ""]);
+  return { open, high, low, close };
 }

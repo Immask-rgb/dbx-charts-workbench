@@ -13,6 +13,8 @@ Table to chart → automatic fetch → open the large chart view (demo data come
 | Workbench overview | Chart types (1) |
 | --- | --- |
 | ![Workbench](screenshots/workbench.png) | ![Chart types 1](screenshots/chart-types-1.png) |
+| **Chart types (3): heatmap / K-line / Pareto / waterfall** | **Error bars (± error column)** |
+| ![Chart types 3](screenshots/chart-types-3.png) | ![Error bars](screenshots/error-bars.png) |
 | **Chart types (2)** | **Scatter fit & outliers (large view)** |
 | ![Chart types 2](screenshots/chart-types-2.png) | ![Scatter fit](screenshots/scatter-fit.png) |
 | **100k-point scatter (raw mode)** | **Table to chart** |
@@ -25,7 +27,7 @@ Table to chart → automatic fetch → open the large chart view (demo data come
 ## Features
 
 - **Chart workbench**: project tree (project → folders up to 3 levels → chart files, right-click new / copy / cut / paste / rename / delete), multi-chart canvas, right-side config panel (basic / axes / chart-type options / multiple data sources / test chart)
-- **Chart types & options**: line / area (smooth or step line, line width, symbol size, data points), bar / hbar (stacked, 100% stacked, bar width, corner radius), combo (per-dataset series type bar / line / area / scatter and left / right Y axis), bubble (third-column size field), boxplot (1.5×IQR or min/max whiskers, outliers, mean marker), histogram (auto / manual bins, count / percent, mean & median reference lines), radar (shape, max, fill); common options: legend position (top / bottom), data labels, zoom toolbar (dataZoom)
+- **Chart types & options**: line / area (smooth or step line, line width, symbol size, data points), bar / hbar (stacked, 100% stacked, bar width, corner radius), combo (per-dataset series type bar / line / area / scatter and left / right Y axis), bubble (third-column size field), boxplot (1.5×IQR or min/max whiskers, outliers, mean marker), histogram (auto / manual bins, count / percent, mean & median reference lines), radar (shape, max, fill), heatmap (color ramp / value range / cell labels), K-line (open / high / low / close column mapping, Cn or US up/down colors, MA5/10/20; single query up to 5000 rows), Pareto (sorted bars + cumulative share line), waterfall (deltas + total bar); error bars (± error column) can be overlaid on line / area / bar / scatter / combo; common options: legend position (top / bottom), data labels, zoom toolbar (dataZoom)
 - **Open chart (large view)**: the open button on a chart card, double-clicking the card, or "打开大图查看" in the ⋮ menu opens a large chart page (like the result view) with a big canvas, a data table (first 500 rows preview), copy / export PNG, export CSV and a right-click menu; close with "返回工作台" or Esc
 - **Scatter fit & outliers**: scatter charts can enable a linear or quadratic least-squares fit or a **custom formula** (e.g. `a*exp(-b*x)+c` with parameter initial values; safe expression parser + Levenberg–Marquardt, showing fitted parameters and R²; above 2000 points the parameters are estimated on a 2000-point sample and residuals use all points); points whose residual exceeds threshold × robust sigma (MAD × 1.4826, default 3σ, step 0.1, adjustable) are marked as red diamonds, and marking can be turned off separately
 - **Data sources**: reuse saved DBX connections with table mode or read-only SQL; database / schema / table / field dropdowns load automatically; each data source has an **Edit** dialog for its full configuration (changing source or field mapping clears the cache and refetches)
@@ -39,7 +41,7 @@ Table to chart → automatic fetch → open the large chart view (demo data come
 
 ## Chart types
 
-Line, area, vertical bar, horizontal bar, combo, scatter (with fit / outliers / custom formula), bubble, pie / donut, boxplot, histogram, radar. Heatmap, candlestick and error bars are planned.
+Line, area, vertical bar, horizontal bar, combo, scatter (with fit / outliers / custom formula), bubble, pie / donut, boxplot, histogram, radar, heatmap, K-line, Pareto, waterfall; error bars (± error column) can be overlaid on line / area / bar / scatter / combo.
 
 ## Supported databases
 
@@ -68,7 +70,7 @@ Requires DBX **≥ 0.5.68**; data queries need Host API **1.4+** (capabilities a
 
 Count → paging (OFFSET by default; Keyset requires the user to confirm a unique sort key) → per-page sidecar cache (LRU eviction above the 200 MB default) → downsampling (min-max envelope for lines, stride sampling for scatter; default 3000 points per series, 20000 total) or switch to raw points (above the 50000 default raw limit a confirmation dialog warns about lag). All parameters live in the titlebar "设置".
 
-Not yet implemented: raw viewport down-drill on zoom, automatic 2D density heatmap for huge scatter sets, WebGL performance mode, heatmap / candlestick / error bars.
+Not yet implemented: raw viewport down-drill on zoom, automatic 2D density heatmap for huge scatter sets, WebGL performance mode.
 
 ## Development
 

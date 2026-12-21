@@ -1,6 +1,6 @@
 // Shared domain types between the Workbench UI, Result view and the Rust sidecar.
 
-export type ChartKind = "line" | "scatter" | "bar" | "hbar" | "area" | "pie" | "combo" | "bubble" | "boxplot" | "histogram" | "radar";
+export type ChartKind = "line" | "scatter" | "bar" | "hbar" | "area" | "pie" | "combo" | "bubble" | "boxplot" | "histogram" | "radar" | "heatmap" | "kline" | "pareto" | "waterfall";
 
 /** Series kind for combo charts and the y-axis it maps to. */
 export type ComboSeriesKind = "line" | "bar" | "area" | "scatter";
@@ -51,6 +51,18 @@ export interface Dataset {
   sizeField?: string;
   /** Bubble chart: numeric values of `sizeField`, aligned with xValues/values. */
   sizeValues?: (number | null)[];
+  /** Heatmap: column mapped to the Y category (X category = xField, value = yField). */
+  heatYField?: string;
+  /** Heatmap: Y category values aligned with xValues. */
+  heatYValues?: (string | number | null)[];
+  /** K-line: OHLC column mapping. */
+  klineFields?: { open?: string; high?: string; low?: string; close?: string };
+  /** K-line: OHLC numeric values aligned with xValues. */
+  klineValues?: { open: (number | null)[]; high: (number | null)[]; low: (number | null)[]; close: (number | null)[] };
+  /** Error bars: column with ± error values. */
+  errField?: string;
+  /** Error bars: error values aligned with xValues/values. */
+  errValues?: (number | null)[];
 }
 
 export interface Settings {
@@ -156,6 +168,18 @@ export interface ChartDoc {
   radarShape?: "polygon" | "circle";
   radarMax?: number | null;
   radarArea?: number;
+  // ---- heatmap ----
+  heatLabels?: boolean;
+  heatPalette?: number;
+  heatMin?: number | null;
+  heatMax?: number | null;
+  // ---- kline ----
+  klineColors?: "cn" | "us";
+  klineMA?: boolean;
+  // ---- error bars ----
+  errorBars?: boolean;
+  // ---- waterfall ----
+  waterfallTotal?: boolean;
   revision?: number;
   createdAt?: number;
   updatedAt?: number;

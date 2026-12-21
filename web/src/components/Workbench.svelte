@@ -15,6 +15,7 @@
     defaultChartDoc,
     emptyDataset,
     guessFields,
+    guessKlineFields,
     isLikelyReadOnlySql,
     isNumericType,
     kindIcon,
@@ -998,6 +999,13 @@
   function baseSqlFor(ds: Dataset, conn: ConnectionInfo): string {
     return ds.mode === "table" ? buildTableSql(conn, ds) : String(ds.sql || "").trim().replace(/;+\s*$/, "");
   }
+  /** Extra mapped column (bubble size / heatmap Y category / error value) stored in the cache's third slot. */
+  function extraFieldOf(ds: Dataset): { field: string; key: "sizeValues" | "heatYValues" | "errValues"; text: boolean } | null {
+    if (ds.sizeField) return { field: ds.sizeField, key: "sizeValues", text: false };
+    if (ds.heatYField) return { field: ds.heatYField, key: "heatYValues", text: true };
+    if (ds.errField) return { field: ds.errField, key: "errValues", text: false };
+    return null;
+  }
 
   async function updateDatasetDisplay(
     ds: Dataset,
@@ -1009,10 +1017,12 @@
       strategy: preferredDownsampleStrategy(),
       maxPoints: datasetBudget(),
     });
+    const extra = extraFieldOf(ds);
+    const savedExtra = Array.isArray(level.sizeValues) ? level.sizeValues : [];
     Object.assign(ds, {
       xValues: level.xValues,
       values: level.values,
-      sizeValues: Array.isArray(level.sizeValues) ? level.sizeValues : [],
+      ...(extra ? { [extra.key]: savedExtra } : { sizeValues: [] }),
       rows: info.fetched,
       totalRows: info.total,
       fetchedRows: info.fetched,
@@ -1136,9 +1146,20 @@
             return typeof v === "object" ? JSON.stringify(v) : v;
           });
           const values = rows.map((r) => toNumber(Array.isArray(r) ? r[yi] : null));
-          // Bubble chart: third mapped column (size) for each row, aligned with xValues/values.
-          const sizeIdx = ds.sizeField ? columns.indexOf(ds.sizeField) : -1;
-          const sizeValues = sizeIdx >= 0 ? rows.map((r) => toNumber(Array.isArray(r) ? r[sizeIdx] : null)) : undefined;
+          // Third mapped column (bubble size / heatmap Y category / error value) per row.
+          const extra = extraFieldOf(ds);
+          const extraIdx = extra ? columns.indexOf(extra.field) : -1;
+          let sizeValues: any[] | undefined;
+          if (extra && extraIdx >= 0) {
+            sizeValues = rows.map((r) => {
+              const v = Array.isArray(r) ? r[extraIdx] : null;
+              if (extra.text) {
+                if (v === null || v === undefined) return null;
+                return typeof v === "object" ? JSON.stringify(v) : v;
+              }
+              return toNumber(v);
+            });
+          }
           fetched += rows.length;
           pages += 1;
           let cursor: unknown = null;
@@ -1313,6 +1334,19 @@
       if (!baseSql) throw new Error(ds.mode === "table" ? "请填写表名" : "请填写只读 SQL");
       if (!isLikelyReadOnlySql(baseSql)) throw new Error("只允许只读查询（SELECT / WITH / SHOW / DESCRIBE / EXPLAIN 等）；写操作、DDL 与多语句不会发送到数据库");
 
+      // K-line charts: OHLC mapping needs inline rows (single query, up to 5000 candles); paging is not used.
+      if (selectedChart?.kind === "kline") {
+        const inlineLimit = Math.max(1, Math.min(5000, Math.round(Number(ds.maxRows) || 5000)));
+        const result = await queryData(env, { connectionId: conn.id, database: ds.database || undefined, schema: ds.schema || undefined, sql: baseSql, maxRows: inlineLimit, timeoutMs: 20000 });
+        const updated = datasetFromQuery(conn, ds.name, ds.mode, ds.table || "", ds.mode === "sql" ? ds.sql || "" : "", result, ds);
+        Object.assign(ds, updated, { cacheId: null, totalRows: updated.rows, fetchedRows: updated.rows, displayMode: undefined, fetchStrategy: "", sortKey: "", pageSize: undefined });
+        ds.error = undefined;
+        onChartChanged();
+        if (result.truncated) toast(`已取数 ${ds.rows} 行（K 线图单次最多 ${inlineLimit} 行，已截断；可缩小数据范围）`);
+        else toast(`已刷新数据集「${ds.name}」· ${ds.rows} 行`);
+        refreshingId = null;
+        return;
+      }
       // User SQL already carries a LIMIT: run it as a single query (host still caps at 5000 rows).
       if (/\blimit\s+\d+/i.test(baseSql)) {
         const result = await queryData(env, { connectionId: conn.id, database: ds.database || undefined, schema: ds.schema || undefined, sql: baseSql, maxRows: 5000, timeoutMs: 20000 });
@@ -1593,6 +1627,9 @@
         yField: mode === "table" ? yVal : "",
         maxRows: maxRowsVal,
       });
+      if (chart?.kind === "kline" && draft.columns.length) {
+        draft.klineFields = guessKlineFields(draft.columns);
+      }
       if (creatingChart) {
         const kind: ChartKind = /date|time|month|year|day|日期|时间|月份|年/i.test(xVal) ? "line" : "bar";
         const title = `${table} · 图表`;
