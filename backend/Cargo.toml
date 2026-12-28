@@ -1,6 +1,6 @@
 [package]
 name = "dbx-charts-backend"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 license = "Apache-2.0"
 description = "DBX Charts plugin sidecar: project storage, workspace anchor connection, MCP tools"

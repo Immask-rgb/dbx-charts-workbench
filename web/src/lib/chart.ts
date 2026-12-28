@@ -594,6 +594,21 @@ function alignedData(ds: Dataset, categories: (string | number)[]): (number | nu
   return categories.map((c) => map.get(categoryKey(c)) ?? null);
 }
 
+/**
+ * Escape dynamic text before it is interpolated into an HTML string.
+ * ECharts HTML tooltips (tooltip.renderMode = "html", the default) assign the formatter's
+ * return value via innerHTML, so any category / series / step label coming from query data
+ * must be escaped to prevent stored XSS inside the plugin workbench iframe.
+ */
+export function escapeHtml(value: unknown): string {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 function tooltipBase(trigger: "axis" | "item") {
   return {
     trigger,
@@ -1859,7 +1874,7 @@ export function buildOption(doc: ChartDoc): any {
         ...tooltipBase("item"),
         formatter: (p: any) => {
           const v = p.value || [];
-          return `${xCats[v[0]] ?? ""} / ${yCats[v[1]] ?? ""}: <b>${v[2]}</b>`;
+          return `${escapeHtml(xCats[v[0]] ?? "")} / ${escapeHtml(yCats[v[1]] ?? "")}: <b>${escapeHtml(v[2])}</b>`;
         },
       },
       xAxis: categoryAxis({ data: xCats }),
@@ -2095,7 +2110,7 @@ export function buildOption(doc: ChartDoc): any {
               const hit = arr.find((p: any) => p.seriesType === "bar" && p.seriesName !== "占位");
               const st = hit ? steps[hit.dataIndex] : undefined;
               if (!st) return "";
-              return `${st.name}<br/>变化: <b>${st.delta}</b><br/>累计: <b>${st.end}</b>`;
+              return `${escapeHtml(st.name)}<br/>变化: <b>${escapeHtml(st.delta)}</b><br/>累计: <b>${escapeHtml(st.end)}</b>`;
             },
           },
       xAxis: categoryAxis({
